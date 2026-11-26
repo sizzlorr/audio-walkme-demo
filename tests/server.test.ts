@@ -7,6 +7,7 @@ import { WebSocket } from 'ws';
 import { createAppServer } from '../src/server.js';
 import {
   createEmptyFormState,
+  type AddEmailResult,
   type AddStreamNoteResult,
   type CancelContactResult,
   type ContactFieldKey,
@@ -14,6 +15,7 @@ import {
   type CrmController,
   type CurrentView,
   type FormState,
+  type RemoveEmailResult,
   type SaveContactResult,
   type ScreencastFrame,
   type ToolResponsePayload,
@@ -28,6 +30,9 @@ class StubCrm implements CrmController {
   async startScreencast(onFrame: (frame: ScreencastFrame) => void): Promise<void> {
     this.onFrame = onFrame;
   }
+  async ensureContactsListView(): Promise<{ currentView: CurrentView; formState: FormState }> {
+    return { currentView: 'Contact/list', formState: createEmptyFormState() };
+  }
   async ensureCreateContactView(): Promise<{ currentView: CurrentView; formState: FormState }> {
     return { currentView: 'Contact/create', formState: createEmptyFormState() };
   }
@@ -41,6 +46,22 @@ class StubCrm implements CrmController {
       updatedKeys: ['firstName'],
       formState: { ...createEmptyFormState(), firstName: 'Alice' },
       currentView: 'Contact/create',
+    };
+  }
+  async addAdditionalEmail(email: string): Promise<AddEmailResult> {
+    return {
+      status: 'added',
+      email,
+      emails: [email],
+      formState: { ...createEmptyFormState(), email },
+    };
+  }
+  async removeEmail(): Promise<RemoveEmailResult> {
+    return {
+      status: 'removed',
+      removedEmail: '',
+      emails: [],
+      formState: createEmptyFormState(),
     };
   }
   async saveContact(): Promise<SaveContactResult> {
@@ -84,8 +105,8 @@ class StubVoice implements VoiceSession {
     this.texts.push(text);
     this.emit({ type: 'transcript', role: 'user', text, isFinal: true });
     this.emit({
-      type: 'tool_call',
-      call: { id: 'tool-1', name: 'navigate_to_create_contact', args: {} },
+      type: 'tool_calls',
+      calls: [{ id: 'tool-1', name: 'navigate_to_create_contact', args: {} }],
     });
   }
   sendToolResponses(responses: ToolResponsePayload[]): void {

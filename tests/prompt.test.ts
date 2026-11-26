@@ -4,12 +4,15 @@ import { CONTACT_FIELD_KEYS } from '../src/types.js';
 import { SYSTEM_INSTRUCTION, TOOL_DECLARATIONS } from '../src/voice/prompt.js';
 
 describe('prompt & tool declarations', () => {
-  it('declares all 5 expected CRM tools', () => {
+  it('declares all 8 expected CRM tools', () => {
     assert.deepEqual(
       TOOL_DECLARATIONS.map((t) => t.name),
       [
+        'navigate_to_contacts_list',
         'navigate_to_create_contact',
         'update_contact_fields',
+        'add_additional_email',
+        'remove_email',
         'save_contact',
         'cancel_contact',
         'add_stream_note',

@@ -3,6 +3,7 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Page
 import {
   CONTACT_FIELD_KEYS,
   createEmptyFormState,
+  type AddEmailResult,
   type AddStreamNoteResult,
   type CancelContactResult,
   type ContactFieldKey,
@@ -10,6 +11,7 @@ import {
   type CrmController,
   type CurrentView,
   type FormState,
+  type RemoveEmailResult,
   type SaveContactResult,
   type ScreencastFrame,
 } from '../types.js';
@@ -27,9 +29,10 @@ import {
   computeClickPoint,
 } from './cursor.js';
 import {
+  CONTACTS_LIST_URL_RE,
   EDIT_CONTACT_URL_RE,
   ESPO_BASE_URL,
-  ESPO_CREATE_CONTACT_URL,
+  ESPO_CONTACTS_LIST_URL,
   SAVED_CONTACT_URL_RE,
   SELECTORS,
 } from './selectors.js';
@@ -158,13 +161,66 @@ export class PlaywrightCrmController implements CrmController {
     await this.ensureLoggedIn(page);
   }
 
+  async ensureContactsListView(): Promise<{ currentView: CurrentView; formState: FormState }> {
+    const page = await this.ensurePage();
+    await this.ensureLoggedIn(page);
+    await this.dismissModalIfOpen();
+
+    const createBtn = page.locator(SELECTORS.createContactButton).first();
+    if (
+      !CONTACTS_LIST_URL_RE.test(page.url()) ||
+      !(await createBtn.isVisible().catch(() => false))
+    ) {
+      const navLink = page.locator(SELECTORS.contactsNavLink).first();
+      if (await navLink.isVisible().catch(() => false)) {
+        await this.animateCursorToSelector(SELECTORS.contactsNavLink);
+        await navLink.click();
+
+        const confirmBtn = page.locator(SELECTORS.modalConfirm).first();
+        const confirmedModal = await confirmBtn
+          .waitFor({ state: 'visible', timeout: 600 })
+          .then(() => true)
+          .catch(() => false);
+        if (confirmedModal) {
+          await this.animateCursorToSelector(SELECTORS.modalConfirm);
+          await confirmBtn.click();
+        }
+      } else {
+        await this.safeGoto(page, ESPO_CONTACTS_LIST_URL);
+      }
+
+      await Promise.race([
+        createBtn.waitFor({ state: 'visible', timeout: 20000 }),
+        page
+          .locator(SELECTORS.contactsListContainer)
+          .first()
+          .waitFor({ state: 'visible', timeout: 20000 }),
+      ]);
+    }
+
+    return {
+      currentView: 'Contact/list',
+      formState: createEmptyFormState(),
+    };
+  }
+
   async ensureCreateContactView(): Promise<{ currentView: CurrentView; formState: FormState }> {
     const page = await this.ensurePage();
     await this.ensureLoggedIn(page);
     await this.dismissModalIfOpen();
 
     if (!page.url().includes('#Contact/create') || !(await this.isFormInputVisible(page))) {
-      await this.safeGoto(page, ESPO_CREATE_CONTACT_URL);
+      const createBtn = page.locator(SELECTORS.createContactButton).first();
+      if (
+        !CONTACTS_LIST_URL_RE.test(page.url()) ||
+        !(await createBtn.isVisible().catch(() => false))
+      ) {
+        await this.ensureContactsListView();
+      }
+
+      await createBtn.waitFor({ state: 'visible', timeout: 20000 });
+      await this.animateCursorToSelector(SELECTORS.createContactButton);
+      await createBtn.click();
       await page
         .locator(SELECTORS.fields.firstName)
         .first()
@@ -232,10 +288,11 @@ export class PlaywrightCrmController implements CrmController {
 
   private async animateCursorToSelector(
     selector: string,
-    options: { withHighlight?: boolean; signal?: AbortSignal } = {},
+    options: { withHighlight?: boolean; signal?: AbortSignal; index?: number } = {},
   ): Promise<void> {
     const withHighlight = options.withHighlight ?? true;
     const signal = options.signal;
+    const index = options.index ?? 0;
     const page = await this.ensurePage();
 
     if (this.highlightTimer) {
@@ -247,6 +304,7 @@ export class PlaywrightCrmController implements CrmController {
       .evaluate(
         ({
           sel,
+          idx,
           highlightClass,
           highlightStyleId,
           cursorId,
@@ -289,7 +347,8 @@ export class PlaywrightCrmController implements CrmController {
             prev.classList.remove(highlightClass);
           }
 
-          const el = document.querySelector(sel);
+          const matches = document.querySelectorAll(sel);
+          const el = matches[idx] ?? matches[0] ?? null;
           if (!el) return null;
 
           el.scrollIntoView({ behavior: 'instant', block: 'center' });
@@ -310,6 +369,7 @@ export class PlaywrightCrmController implements CrmController {
         },
         {
           sel: selector,
+          idx: index,
           highlightClass: HIGHLIGHT_CLASS,
           highlightStyleId: HIGHLIGHT_STYLE_ID,
           cursorId: CURSOR_ID,
@@ -344,7 +404,7 @@ export class PlaywrightCrmController implements CrmController {
 
       await page
         .evaluate(
-          ({ sel, highlightClass, highlight, cursorId, clickingClass, rippleClass, x, y }) => {
+          ({ sel, idx, highlightClass, highlight, cursorId, clickingClass, rippleClass, x, y }) => {
             const cur = document.getElementById(cursorId);
             if (cur) {
               cur.classList.add(clickingClass);
@@ -352,7 +412,8 @@ export class PlaywrightCrmController implements CrmController {
             }
 
             if (highlight) {
-              const target = document.querySelector(sel);
+              const matches = document.querySelectorAll(sel);
+              const target = matches[idx] ?? matches[0] ?? null;
               if (target) {
                 target.classList.add(highlightClass);
               }
@@ -367,6 +428,7 @@ export class PlaywrightCrmController implements CrmController {
           },
           {
             sel: selector,
+            idx: index,
             highlightClass: HIGHLIGHT_CLASS,
             highlight: withHighlight,
             cursorId: CURSOR_ID,
@@ -434,6 +496,138 @@ export class PlaywrightCrmController implements CrmController {
     };
   }
 
+  async addAdditionalEmail(email: string, signal?: AbortSignal): Promise<AddEmailResult> {
+    await this.prepareForFieldEdit();
+    const page = await this.ensurePage();
+
+    const inputs = page.locator(SELECTORS.emailInputs);
+    const count = await inputs.count();
+    const firstVal = count > 0 ? (await inputs.first().inputValue()).trim() : '';
+
+    if (count === 0 || firstVal === '') {
+      const target = inputs.first();
+      await target.waitFor({ state: 'visible', timeout: 10000 });
+      await this.animateCursorToSelector(SELECTORS.emailInputs, { index: 0, signal });
+      if (signal?.aborted) {
+        throw new DOMException('Add email cancelled', 'AbortError');
+      }
+      await target.fill(email);
+      await target.dispatchEvent('input');
+      await target.dispatchEvent('change');
+      await target.dispatchEvent('blur');
+    } else {
+      const addBtn = page.locator(SELECTORS.addEmailButton).first();
+      await addBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await this.animateCursorToSelector(SELECTORS.addEmailButton, { signal });
+      if (signal?.aborted) {
+        throw new DOMException('Add email cancelled', 'AbortError');
+      }
+      await addBtn.click();
+
+      await page.waitForFunction(
+        ({ sel, expected }) => document.querySelectorAll(sel).length >= expected,
+        { sel: SELECTORS.emailInputs, expected: count + 1 },
+        { timeout: 10000 },
+      );
+
+      const newIdx = (await inputs.count()) - 1;
+      const target = inputs.nth(newIdx);
+      await target.waitFor({ state: 'visible', timeout: 10000 });
+      await this.animateCursorToSelector(SELECTORS.emailInputs, { index: newIdx, signal });
+      if (signal?.aborted) {
+        throw new DOMException('Add email cancelled', 'AbortError');
+      }
+      await target.fill(email);
+      await target.dispatchEvent('input');
+      await target.dispatchEvent('change');
+      await target.dispatchEvent('blur');
+    }
+
+    const formState = await this.readFormState();
+    const emails = [formState.email, ...formState.additionalEmails].filter(Boolean);
+    return { status: 'added', email, emails, formState };
+  }
+
+  async removeEmail(
+    target: { email?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<RemoveEmailResult> {
+    await this.prepareForFieldEdit();
+    const page = await this.ensurePage();
+
+    const inputs = page.locator(SELECTORS.emailInputs);
+    const count = await inputs.count();
+    const values: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      values.push((await inputs.nth(i).inputValue()).trim());
+    }
+    const nonEmpty = values.filter(Boolean);
+
+    if (nonEmpty.length === 0) {
+      return {
+        status: 'not_found',
+        reason: 'There are no email addresses to remove.',
+        emails: [],
+        formState: await this.readFormState(),
+      };
+    }
+
+    let targetIdx: number;
+    if (target.email !== undefined) {
+      const needle = target.email.trim().toLowerCase();
+      targetIdx = values.findIndex((v) => v.toLowerCase() === needle);
+    } else if (target.index !== undefined) {
+      targetIdx = target.index - 1;
+    } else {
+      targetIdx = values.length - 1;
+    }
+
+    if (targetIdx < 0 || targetIdx >= values.length || !values[targetIdx]) {
+      return {
+        status: 'not_found',
+        reason: target.email
+          ? `Email "${target.email}" was not found on the contact form.`
+          : 'Requested email slot was not found.',
+        emails: nonEmpty,
+        formState: await this.readFormState(),
+      };
+    }
+
+    const removedEmail = values[targetIdx] ?? '';
+    if (count > 1) {
+      const removeBtns = page.locator(SELECTORS.removeEmailButton);
+      const removeBtn = removeBtns.nth(targetIdx);
+      await removeBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await this.animateCursorToSelector(SELECTORS.removeEmailButton, {
+        index: targetIdx,
+        signal,
+      });
+      if (signal?.aborted) {
+        throw new DOMException('Remove email cancelled', 'AbortError');
+      }
+      await removeBtn.click();
+      await page.waitForFunction(
+        ({ sel, expected }) => document.querySelectorAll(sel).length <= expected,
+        { sel: SELECTORS.emailInputs, expected: count - 1 },
+        { timeout: 10000 },
+      );
+    } else {
+      await this.animateCursorToSelector(SELECTORS.emailInputs, { index: 0, signal });
+      if (signal?.aborted) {
+        throw new DOMException('Remove email cancelled', 'AbortError');
+      }
+      const firstInput = inputs.first();
+      await firstInput.fill('');
+      await firstInput.dispatchEvent('input');
+      await firstInput.dispatchEvent('change');
+      await firstInput.dispatchEvent('blur');
+    }
+
+    const formState = await this.readFormState();
+    const emails = [formState.email, ...formState.additionalEmails].filter(Boolean);
+    return { status: 'removed', removedEmail, emails, formState };
+  }
+
   async readFormState(): Promise<FormState> {
     const page = await this.ensurePage();
     if (await this.isFormInputVisible(page)) {
@@ -444,9 +638,9 @@ export class PlaywrightCrmController implements CrmController {
         const lastNameEl = document.querySelector(fieldSelectors.lastName) as
           | HTMLInputElement
           | null;
-        const emailEl = document.querySelector(fieldSelectors.email) as
-          | HTMLInputElement
-          | null;
+        const emailVals = Array.from(document.querySelectorAll(fieldSelectors.email)).map(
+          (el) => (el as HTMLInputElement).value ?? '',
+        );
         const phoneEl = document.querySelector(fieldSelectors.phone) as
           | HTMLInputElement
           | null;
@@ -456,7 +650,8 @@ export class PlaywrightCrmController implements CrmController {
         return {
           firstName: firstNameEl?.value ?? '',
           lastName: lastNameEl?.value ?? '',
-          email: emailEl?.value ?? '',
+          email: emailVals[0] ?? '',
+          additionalEmails: emailVals.slice(1).filter((v) => v.trim() !== ''),
           phone: phoneEl?.value ?? '',
           description: descEl?.value ?? '',
         };
@@ -473,9 +668,22 @@ export class PlaywrightCrmController implements CrmController {
         const firstName = spaceIdx > 0 ? fullName.slice(0, spaceIdx).trim() : '';
         const lastName = spaceIdx > 0 ? fullName.slice(spaceIdx + 1).trim() : fullName;
 
+        const linkedEmails = Array.from(
+          document.querySelectorAll(`${viewSelectors.email} a[data-action="mailTo"]`),
+        )
+          .map((el) => (el as HTMLElement).innerText?.trim() ?? '')
+          .filter((v) => v !== '' && v !== 'None');
         const emailRaw =
           (document.querySelector(viewSelectors.email) as HTMLElement | null)?.innerText?.trim() ??
           '';
+        const viewEmails =
+          linkedEmails.length > 0
+            ? linkedEmails
+            : emailRaw
+                .split(/\r?\n/)
+                .map((s) => s.trim())
+                .filter((s) => s !== '' && s !== 'None');
+
         const phoneRaw =
           (document.querySelector(viewSelectors.phone) as HTMLElement | null)?.innerText?.trim() ??
           '';
@@ -490,7 +698,8 @@ export class PlaywrightCrmController implements CrmController {
         return {
           firstName,
           lastName,
-          email: emailRaw === 'None' ? '' : emailRaw,
+          email: viewEmails[0] ?? '',
+          additionalEmails: viewEmails.slice(1),
           phone,
           description: descRaw === 'None' ? '' : descRaw,
         };
@@ -593,7 +802,9 @@ export class PlaywrightCrmController implements CrmController {
         ? 'Contact/edit'
         : SAVED_CONTACT_URL_RE.test(url)
           ? 'Contact/view'
-          : 'other';
+          : CONTACTS_LIST_URL_RE.test(url)
+            ? 'Contact/list'
+            : 'other';
 
     return {
       status: 'cancelled',

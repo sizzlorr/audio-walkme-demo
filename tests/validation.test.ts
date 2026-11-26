@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   isAllowedEspoUrl,
   isAllowedWsOrigin,
+  validateAddEmailArgs,
   validateAddStreamNoteArgs,
   validateClientWsMessage,
+  validateRemoveEmailArgs,
   validateSaveContactArgs,
   validateUpdateContactArgs,
 } from '../src/utils/validation.js';
@@ -51,6 +53,27 @@ describe('tool argument validators', () => {
     assert.equal(validateAddStreamNoteArgs({ note: '   ' }).ok, false);
     assert.equal(validateAddStreamNoteArgs({ note: 'Привіт' }).ok, false);
     assert.equal(validateAddStreamNoteArgs({}).ok, false);
+  });
+
+  it('validates add_additional_email and remove_email args', () => {
+    assert.deepEqual(validateAddEmailArgs({ email: '  alt@example.com ' }), {
+      ok: true,
+      value: { email: 'alt@example.com' },
+    });
+    assert.equal(validateAddEmailArgs({ email: '' }).ok, false);
+    assert.equal(validateAddEmailArgs({ email: 'пошта@example.com' }).ok, false);
+
+    assert.deepEqual(validateRemoveEmailArgs(undefined), { ok: true, value: {} });
+    assert.deepEqual(validateRemoveEmailArgs({ email: 'alt@example.com' }), {
+      ok: true,
+      value: { email: 'alt@example.com' },
+    });
+    assert.deepEqual(validateRemoveEmailArgs({ index: 2 }), {
+      ok: true,
+      value: { index: 2 },
+    });
+    assert.equal(validateRemoveEmailArgs({ index: 0 }).ok, false);
+    assert.equal(validateRemoveEmailArgs({ email: 'тест@example.com' }).ok, false);
   });
 });
 

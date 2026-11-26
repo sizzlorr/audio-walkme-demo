@@ -41,6 +41,8 @@ export class GeminiLiveSession implements VoiceSession {
   private awaitingFirstAudio = false;
   private activeUserTranscript = false;
   private activeAssistantTranscript = false;
+  private currentUserText = '';
+  private currentAssistantText = '';
 
   constructor(options: GeminiLiveOptions = {}) {
     this.apiKey = options.apiKey;
@@ -66,9 +68,11 @@ export class GeminiLiveSession implements VoiceSession {
     if (role === 'user') {
       if (!this.activeUserTranscript) return;
       this.activeUserTranscript = false;
+      this.currentUserText = '';
     } else {
       if (!this.activeAssistantTranscript) return;
       this.activeAssistantTranscript = false;
+      this.currentAssistantText = '';
     }
     this.emit({ type: 'transcript', role, text: '', isFinal: true });
   }
@@ -97,8 +101,8 @@ export class GeminiLiveSession implements VoiceSession {
         speechConfig: { languageCode: 'en-US' },
         systemInstruction: SYSTEM_INSTRUCTION,
         tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-        inputAudioTranscription: { languageCodes: ['en-US'] },
-        outputAudioTranscription: { languageCodes: ['en-US'] },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
       },
       callbacks: {
         onopen: () => {},
@@ -187,16 +191,19 @@ export class GeminiLiveSession implements VoiceSession {
 
     if (msg.toolCall?.functionCalls) {
       this.finalizeTranscript('user');
-      for (const fc of msg.toolCall.functionCalls) {
-        if (!fc.id || !fc.name || this.cancelledToolCallIds.has(fc.id)) continue;
-        this.emit({
-          type: 'tool_call',
-          call: {
-            id: fc.id,
-            name: fc.name,
-            args: (fc.args as Record<string, unknown>) ?? {},
-          },
-        });
+      const calls = msg.toolCall.functionCalls
+        .filter(
+          (fc): fc is { id: string; name: string; args?: Record<string, unknown> } =>
+            Boolean(fc.id && fc.name && !this.cancelledToolCallIds.has(fc.id)),
+        )
+        .map((fc) => ({
+          id: fc.id,
+          name: fc.name,
+          args: fc.args ?? {},
+        }));
+
+      if (calls.length > 0) {
+        this.emit({ type: 'tool_calls', calls });
       }
     }
 
@@ -223,14 +230,22 @@ export class GeminiLiveSession implements VoiceSession {
         this.turnStartMs = Date.now();
         this.awaitingFirstAudio = true;
       }
-      if (sc.inputTranscription.text) {
+      const chunk = sc.inputTranscription.text ?? '';
+      const isDuplicateFinal =
+        isFinal &&
+        chunk.trim() !== '' &&
+        chunk.trim() === this.currentUserText.trim();
+
+      if (chunk && !isDuplicateFinal) {
+        this.currentUserText += chunk;
         this.activeUserTranscript = !isFinal;
         this.emit({
           type: 'transcript',
           role: 'user',
-          text: sc.inputTranscription.text,
+          text: chunk,
           isFinal,
         });
+        if (isFinal) this.currentUserText = '';
       } else if (isFinal) {
         this.finalizeTranscript('user');
       }
@@ -239,14 +254,22 @@ export class GeminiLiveSession implements VoiceSession {
     if (sc.outputTranscription?.text || sc.outputTranscription?.finished) {
       this.finalizeTranscript('user');
       const isFinal = Boolean(sc.outputTranscription.finished);
-      if (sc.outputTranscription.text) {
+      const chunk = sc.outputTranscription.text ?? '';
+      const isDuplicateFinal =
+        isFinal &&
+        chunk.trim() !== '' &&
+        chunk.trim() === this.currentAssistantText.trim();
+
+      if (chunk && !isDuplicateFinal) {
+        this.currentAssistantText += chunk;
         this.activeAssistantTranscript = !isFinal;
         this.emit({
           type: 'transcript',
           role: 'assistant',
-          text: sc.outputTranscription.text,
+          text: chunk,
           isFinal,
         });
+        if (isFinal) this.currentAssistantText = '';
       } else if (isFinal) {
         this.finalizeTranscript('assistant');
       }
@@ -269,7 +292,7 @@ export class GeminiLiveSession implements VoiceSession {
       }
     }
 
-    if (sc.generationComplete || sc.turnComplete) {
+    if (sc.turnComplete) {
       this.finalizeTranscript('user');
       this.finalizeTranscript('assistant');
       this.awaitingFirstAudio = false;

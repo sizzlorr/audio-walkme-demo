@@ -311,6 +311,51 @@ Chronological record of completed steps from [`IMPLEMENTATION_PLAN.md`](IMPLEMEN
 
 ---
 
+## Bugfix — Remove Unsupported `languageCodes` from Gemini Developer API Config (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/voice/gemini-live.ts`](../src/voice/gemini-live.ts) — Reverted `inputAudioTranscription` and `outputAudioTranscription` to `{}` (kept `speechConfig: { languageCode: 'en-US' }`, English-only prompt rule, and `isEnglishAscii()` validator).
+  - [`../tests/gemini-live.test.ts`](../tests/gemini-live.test.ts) — Updated config assertions for `inputAudioTranscription`/`outputAudioTranscription` (`{}`) and `speechConfig.languageCode` (`'en-US'`).
+- **Verification:**
+  - `npm run typecheck`, `npm run build`, and `npm test`: verified passing.
+
+---
+
+## Bugfix — Deduplicate Tool Responses & Assistant Transcripts (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/types.ts`](../src/types.ts), [`../src/voice/gemini-live.ts`](../src/voice/gemini-live.ts), [`../src/session.ts`](../src/session.ts) — Replaced per-call `tool_call` emission with batched `tool_calls` so multi-call turns send one combined `sendToolResponses()` call; removed premature `generationComplete` transcript finalization and deduplicated repeated final transcription payloads.
+  - [`../src/public/app.js`](../src/public/app.js) — Deduplicated repeated final text against the current/previous same-role bubble.
+  - [`../src/voice/prompt.ts`](../src/voice/prompt.ts), [`docs/SPEC.md`](SPEC.md) — Updated Rule 3 to batch all fields spoken in one turn into a single `update_contact_fields` call.
+  - [`../tests/gemini-live.test.ts`](../tests/gemini-live.test.ts), [`../tests/server.test.ts`](../tests/server.test.ts) — Added batched `tool_calls` and transcript deduplication tests.
+- **Verification:**
+  - `npm run typecheck`, `npm run build`, `node --check src/public/app.js`, and `npm test`: verified passing.
+
+---
+
+## Navigation Flow Update — Contacts List → Create Contact (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/types.ts`](../src/types.ts), [`../src/crm/selectors.ts`](../src/crm/selectors.ts), [`../src/crm/browser.ts`](../src/crm/browser.ts), [`../src/crm/actions.ts`](../src/crm/actions.ts) — Added `'Contact/list'` view, verified live selectors (`li[data-name="Contact"] a`, `a[data-name="create"][data-action="create"]`), `ensureContactsListView()`, `navigate_to_contacts_list` action, and two-step visible click-through inside `ensureCreateContactView()`.
+  - [`../src/voice/prompt.ts`](../src/voice/prompt.ts), [`docs/SPEC.md`](SPEC.md) — Added `navigate_to_contacts_list` declaration and updated Rule 2 guided navigation instructions.
+  - [`../tests/actions.test.ts`](../tests/actions.test.ts), [`../tests/prompt.test.ts`](../tests/prompt.test.ts), [`../tests/server.test.ts`](../tests/server.test.ts), [`../scripts/smoke-crm.ts`](../scripts/smoke-crm.ts) — Added unit tests for `navigate_to_contacts_list` and 6-tool schema check, plus live `smoke` verification of `Contact/list` -> `Contact/create`.
+- **Verification:**
+  - `npm run typecheck`, `npm run build`, `npm test`, and `npm run smoke`: verified passing.
+
+---
+
+## Feature Update — Additional Email (`+`) & Remove Email (`×`) (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/types.ts`](../src/types.ts), [`../src/crm/selectors.ts`](../src/crm/selectors.ts), [`../src/utils/validation.ts`](../src/utils/validation.ts) — Extended `FormState` with `additionalEmails: string[]`, added `addEmailButton`/`removeEmailButton`/`emailInputs` selectors, and added `validateAddEmailArgs` / `validateRemoveEmailArgs`.
+  - [`../src/crm/browser.ts`](../src/crm/browser.ts) — Added `index` targeting to `animateCursorToSelector`, updated `readFormState()` for multi-email create/edit/view rows, and implemented `addAdditionalEmail()` and `removeEmail()`.
+  - [`../src/crm/actions.ts`](../src/crm/actions.ts), [`../src/voice/prompt.ts`](../src/voice/prompt.ts), [`../src/public/app.js`](../src/public/app.js), [`docs/SPEC.md`](SPEC.md) — Added `add_additional_email` & `remove_email` tools, updated Rule 3, and displayed combined emails in the Live Inspector `email` slot pill.
+  - [`../tests/validation.test.ts`](../tests/validation.test.ts), [`../tests/actions.test.ts`](../tests/actions.test.ts), [`../tests/prompt.test.ts`](../tests/prompt.test.ts), [`../tests/server.test.ts`](../tests/server.test.ts), [`../scripts/smoke-crm.ts`](../scripts/smoke-crm.ts) — Added unit tests and live EspoCRM `+` / `×` verification.
+- **Verification:**
+  - `npm run typecheck`, `npm run build`, `node --check src/public/app.js`, `npm test`, and `npm run smoke`: verified passing.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 - **Status:** Done | Blocked

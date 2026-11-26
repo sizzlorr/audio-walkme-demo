@@ -62,8 +62,8 @@ describe('GeminiLiveSession', () => {
       outputAudioTranscription?: { languageCodes?: string[] };
     };
     assert.equal(cfg?.speechConfig?.languageCode, 'en-US');
-    assert.deepEqual(cfg?.inputAudioTranscription?.languageCodes, ['en-US']);
-    assert.deepEqual(cfg?.outputAudioTranscription?.languageCodes, ['en-US']);
+    assert.deepEqual(cfg?.inputAudioTranscription, {});
+    assert.deepEqual(cfg?.outputAudioTranscription, {});
 
     const cb = mock.getCallbacks();
 
@@ -113,8 +113,8 @@ describe('GeminiLiveSession', () => {
       outputAudioTranscription?: { languageCodes?: string[] };
     };
     assert.equal(cfg?.speechConfig?.languageCode, 'en-US');
-    assert.deepEqual(cfg?.inputAudioTranscription?.languageCodes, ['en-US']);
-    assert.deepEqual(cfg?.outputAudioTranscription?.languageCodes, ['en-US']);
+    assert.deepEqual(cfg?.inputAudioTranscription, {});
+    assert.deepEqual(cfg?.outputAudioTranscription, {});
 
     const cb = mock.getCallbacks();
 
@@ -158,8 +158,8 @@ describe('GeminiLiveSession', () => {
       outputAudioTranscription?: { languageCodes?: string[] };
     };
     assert.equal(cfg?.speechConfig?.languageCode, 'en-US');
-    assert.deepEqual(cfg?.inputAudioTranscription?.languageCodes, ['en-US']);
-    assert.deepEqual(cfg?.outputAudioTranscription?.languageCodes, ['en-US']);
+    assert.deepEqual(cfg?.inputAudioTranscription, {});
+    assert.deepEqual(cfg?.outputAudioTranscription, {});
 
     const cb = mock.getCallbacks();
 
@@ -188,6 +188,53 @@ describe('GeminiLiveSession', () => {
       finals.map((e) => (e.type === 'transcript' ? e.role : '')),
       ['user', 'assistant', 'user'],
     );
+
+    await mock.session.dispose();
+  });
+
+  it('batches multi-call toolCall messages and deduplicates generationComplete/repeated final text', async () => {
+    const mock = createMockSession();
+    const events: VoiceSessionEvent[] = [];
+    mock.session.onEvent((e) => events.push(e));
+    await mock.session.connect();
+
+    const cb = mock.getCallbacks();
+
+    cb.onmessage({
+      toolCall: {
+        functionCalls: [
+          { id: 'c1', name: 'update_contact_fields', args: { firstName: 'John' } },
+          { id: 'c2', name: 'update_contact_fields', args: { lastName: 'Doe' } },
+        ],
+      },
+    } as LiveServerMessage);
+
+    const toolBatchEvents = events.filter((e) => e.type === 'tool_calls');
+    assert.equal(toolBatchEvents.length, 1);
+    assert.equal(
+      toolBatchEvents[0]?.type === 'tool_calls' ? toolBatchEvents[0].calls.length : 0,
+      2,
+    );
+
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: { text: 'Saved John Doe.' },
+      },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: { generationComplete: true },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: { text: 'Saved John Doe.', finished: true },
+        turnComplete: true,
+      },
+    } as LiveServerMessage);
+
+    const assistantTexts = events
+      .filter((e) => e.type === 'transcript' && e.role === 'assistant' && e.text)
+      .map((e) => (e.type === 'transcript' ? e.text : ''));
+    assert.deepEqual(assistantTexts, ['Saved John Doe.']);
 
     await mock.session.dispose();
   });

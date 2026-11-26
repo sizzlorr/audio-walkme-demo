@@ -8,11 +8,18 @@ export const CONTACT_FIELD_KEYS = [
 
 export type ContactFieldKey = (typeof CONTACT_FIELD_KEYS)[number];
 
-export type FormState = Record<ContactFieldKey, string>;
+export type FormState = Record<ContactFieldKey, string> & {
+  additionalEmails: string[];
+};
 
 export type ContactFieldUpdates = Partial<Record<ContactFieldKey, string>>;
 
-export type CurrentView = 'Contact/create' | 'Contact/edit' | 'Contact/view' | 'other';
+export type CurrentView =
+  | 'Contact/list'
+  | 'Contact/create'
+  | 'Contact/edit'
+  | 'Contact/view'
+  | 'other';
 
 export interface NavigateResult {
   status: 'ready';
@@ -55,6 +62,27 @@ export interface CancelContactResult {
   formState: FormState;
 }
 
+export interface AddEmailResult {
+  status: 'added';
+  email: string;
+  emails: string[];
+  formState: FormState;
+}
+
+export type RemoveEmailResult =
+  | {
+      status: 'removed';
+      removedEmail: string;
+      emails: string[];
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      reason: string;
+      emails: string[];
+      formState: FormState;
+    };
+
 export type ToolStatus = 'running' | 'done' | 'cancelled' | 'error';
 
 export type ServerWsEvent =
@@ -88,6 +116,7 @@ export interface ScreencastFrame {
 
 export interface CrmController {
   startScreencast(onFrame: (frame: ScreencastFrame) => void): Promise<void>;
+  ensureContactsListView(): Promise<{ currentView: CurrentView; formState: FormState }>;
   ensureCreateContactView(): Promise<{ currentView: CurrentView; formState: FormState }>;
   prepareForFieldEdit(): Promise<CurrentView>;
   updateFields(
@@ -98,6 +127,11 @@ export interface CrmController {
     formState: FormState;
     currentView: CurrentView;
   }>;
+  addAdditionalEmail(email: string, signal?: AbortSignal): Promise<AddEmailResult>;
+  removeEmail(
+    target: { email?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<RemoveEmailResult>;
   saveContact(forceDuplicate: boolean): Promise<SaveContactResult>;
   cancelContact(): Promise<CancelContactResult>;
   addStreamNote(note: string): Promise<AddStreamNoteResult>;
@@ -122,7 +156,7 @@ export type VoiceSessionEvent =
   | { type: 'audio'; pcm24k: Buffer }
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; isFinal: boolean }
   | { type: 'interrupt'; bargeInCount: number }
-  | { type: 'tool_call'; call: ToolCallRequest }
+  | { type: 'tool_calls'; calls: ToolCallRequest[] }
   | { type: 'tool_call_cancellation'; ids: string[] }
   | { type: 'latency'; ttfaMs: number; bargeInCount: number }
   | { type: 'error'; message: string; recoverable: boolean }
@@ -142,6 +176,7 @@ export function createEmptyFormState(): FormState {
     firstName: '',
     lastName: '',
     email: '',
+    additionalEmails: [],
     phone: '',
     description: '',
   };

@@ -12,7 +12,12 @@ async function runSmoke(): Promise<void> {
       screencastFrames += 1;
     });
 
-    // Verify cancel flow first: fill a field, cancel, and ensure form exits cleanly.
+    // Verify two-step Contacts list -> Create Contact flow, then cancel flow.
+    const listNav = await crm.ensureContactsListView();
+    if (listNav.currentView !== 'Contact/list') {
+      throw new Error(`Expected Contact/list, got: ${listNav.currentView}`);
+    }
+
     await crm.ensureCreateContactView();
     await crm.updateFields({ firstName: 'CancelSmoke' });
     const cancelled = await crm.cancelContact();
@@ -28,6 +33,25 @@ async function runSmoke(): Promise<void> {
       phone: '415-555-0192',
       description: 'QA Verification - PlaywrightCrmController smoke test',
     });
+
+    // Verify adding an additional email via '+' and removing it via 'x'.
+    const extraEmail = `alt.${suffix}@example.com`;
+    const addedEmail = await crm.addAdditionalEmail(extraEmail);
+    if (
+      addedEmail.emails.length !== 2 ||
+      addedEmail.formState.additionalEmails[0] !== extraEmail
+    ) {
+      throw new Error(`Expected 2 emails after addAdditionalEmail, got: ${JSON.stringify(addedEmail)}`);
+    }
+
+    const removedEmail = await crm.removeEmail({ email: extraEmail });
+    if (
+      removedEmail.status !== 'removed' ||
+      removedEmail.emails.length !== 1 ||
+      removedEmail.formState.additionalEmails.length !== 0
+    ) {
+      throw new Error(`Expected 1 email after removeEmail, got: ${JSON.stringify(removedEmail)}`);
+    }
 
     let saved = await crm.saveContact(false);
     if (saved.status === 'duplicate_warning') {
@@ -46,7 +70,9 @@ async function runSmoke(): Promise<void> {
       JSON.stringify(
         {
           ok: true,
+          contactsListView: listNav.currentView,
           cancelledCleanly: cancelled.status === 'cancelled',
+          additionalEmailVerified: true,
           initialView: nav.currentView,
           updatedKeys: updated.updatedKeys,
           savedUrl: saved.recordUrl,

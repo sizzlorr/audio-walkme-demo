@@ -206,12 +206,19 @@ function resetInspector() {
 }
 
 function updateSlots(formState) {
-  for (const [key, val] of Object.entries(formState)) {
+  for (const key of ['firstName', 'lastName', 'email', 'phone', 'description']) {
     const pill = document.querySelector(`.slot-pill[data-slot="${key}"]`);
     if (!pill) continue;
     const valEl = pill.querySelector('.slot-val');
-    const display = val ? val : '—';
-    if (lastSlots[key] !== val) {
+    let raw = formState[key] ?? '';
+    if (key === 'email') {
+      const extras = Array.isArray(formState.additionalEmails)
+        ? formState.additionalEmails.filter(Boolean)
+        : [];
+      raw = [raw, ...extras].filter(Boolean).join(', ');
+    }
+    const display = raw ? raw : '—';
+    if (lastSlots[key] !== raw) {
       pill.classList.remove('changed');
       void pill.offsetWidth;
       pill.classList.add('changed');
@@ -219,8 +226,8 @@ function updateSlots(formState) {
     }
     valEl.textContent = display;
     valEl.title = display;
+    lastSlots[key] = raw;
   }
-  lastSlots = { ...formState };
 }
 
 function renderToolEvent(event) {
@@ -274,6 +281,16 @@ function appendTranscript(role, text, isFinal) {
   }
 
   if (!bubble) {
+    const prevBubble = transcriptLog.lastElementChild;
+    const prevText = prevBubble?.querySelector('.msg-body')?.textContent?.trim() ?? '';
+    if (
+      isFinal &&
+      prevBubble?.classList.contains(`msg-${role}`) &&
+      prevText === text.trim()
+    ) {
+      return;
+    }
+
     bubble = document.createElement('div');
     bubble.className = `msg msg-${role}`;
     const roleEl = document.createElement('div');
@@ -287,7 +304,9 @@ function appendTranscript(role, text, isFinal) {
   }
 
   const body = bubble.querySelector('.msg-body');
-  body.textContent += text;
+  if (!(isFinal && text.trim() && body.textContent.trim() === text.trim())) {
+    body.textContent += text;
+  }
   if (isFinal) {
     activeTranscriptBubbles[role] = null;
   }

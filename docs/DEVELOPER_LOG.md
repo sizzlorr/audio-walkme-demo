@@ -205,6 +205,40 @@ Ongoing record of technical concerns, architectural trade-offs, suggestions, and
 
 ---
 
+## Bugfix — `languageCodes` Unsupported in Gemini Developer API (2026-11-26)
+### Concerns / Risks Observed
+- **`audioTranscriptionConfigToMldev` Rejection:** Although `AudioTranscriptionConfig` declares `languageCodes?: string[]` in `genai.d.ts`, `@google/genai`'s Gemini Developer API converter explicitly throws `languageCodes parameter is not supported in Gemini API.` (Vertex-only field).
+### Suggestions / Improvements
+- Keep `inputAudioTranscription: {}` and `outputAudioTranscription: {}` while enforcing English via `speechConfig: { languageCode: 'en-US' }`, Rule 1 in `SYSTEM_INSTRUCTION`, and `isEnglishAscii()` in `validation.ts`.
+
+---
+
+## Bugfix — Response & Transcript Duplication (2026-11-26)
+### Concerns / Risks Observed
+- **Separate `sendToolResponses` Triggers Duplicate Model Replies:** When Gemini emitted two tool calls in a single turn (or separate calls per field), replying individually via `sendToolResponses([single])` triggered two independent assistant audio/text turns with identical phrasing.
+- **`generationComplete` Premature Split + Repeated Final Chunks:** Finalizing on `generationComplete` before `turnComplete`, or receiving a repeated `finished: true` chunk, produced back-to-back identical assistant bubbles.
+### Suggestions / Improvements
+- Batching all non-cancelled calls per `toolCall` message into one `sendToolResponses(responses)` call and instructing the model in Rule 3 to combine fields per turn eliminates duplicate spoken replies.
+
+---
+
+## Navigation Flow Update — Contacts List → Create Contact (2026-11-26)
+### Concerns / Risks Observed
+- **Hidden Quick-Create Link Collision:** On EspoCRM `#Contact`, an invisible quick-create dropdown anchor (`a[data-action="quickCreate"][href="#Contact/create"]`) appears in the DOM *before* the visible `Create Contact` button (`a[data-name="create"][data-action="create"]`). Targeting `a[data-name="create"][data-action="create"]` explicitly avoids clicking the hidden item.
+### Suggestions / Improvements
+- Having both a standalone `navigate_to_contacts_list` tool and automatic two-step click-through in `navigate_to_create_contact` supports both *"Go to contacts list"* and *"Walk me through creating a contact"* cleanly.
+
+---
+
+## Feature Update — Additional Email (`+`) & Remove Email (`×`) (2026-11-26)
+### Concerns / Risks Observed
+- **Disabled `+` Button When Primary Email Is Empty:** In EspoCRM's `emailAddress` Backbone view, `button[data-action="addEmailAddress"]` stays `.disabled` until row 0 has a value; `addAdditionalEmail` handles this seamlessly by filling row 0 when empty and clicking `+` only when row 0 is populated.
+- **Single-Row Removal Behavior:** Clicking `×` on the last remaining row vs. `count > 1` rows behaves differently; when `count === 1`, clearing the input (`""`) resets the email safely while `count > 1` clicks `removeEmailButton.nth(targetIdx)` and waits for the DOM row count to drop.
+### Suggestions / Improvements
+- Indexing `animateCursorToSelector` (`options.index`) lets the virtual cursor visibly glide to the exact `+` button, newly created row, or `×` button on multi-row controls.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 ### Concerns / Risks Observed

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CrmActionRunner } from '../src/crm/actions.js';
 import {
   createEmptyFormState,
+  type AddEmailResult,
   type AddStreamNoteResult,
   type CancelContactResult,
   type ContactFieldKey,
@@ -10,6 +11,7 @@ import {
   type CrmController,
   type CurrentView,
   type FormState,
+  type RemoveEmailResult,
   type SaveContactResult,
   type ServerWsEvent,
 } from '../src/types.js';
@@ -24,6 +26,14 @@ class MockCrmController implements CrmController {
   updateDelayMs = 0;
 
   async startScreencast(): Promise<void> {}
+
+  async ensureContactsListView(): Promise<{ currentView: CurrentView; formState: FormState }> {
+    this.view = 'Contact/list';
+    this.url = 'https://demo.us.espocrm.com/#Contact';
+    this.modalOpen = false;
+    this.state = createEmptyFormState();
+    return { currentView: this.view, formState: { ...this.state } };
+  }
 
   async ensureCreateContactView(): Promise<{ currentView: CurrentView; formState: FormState }> {
     this.view = 'Contact/create';
@@ -64,6 +74,48 @@ class MockCrmController implements CrmController {
       }
     }
     return { updatedKeys, formState: { ...this.state }, currentView: view };
+  }
+
+  async addAdditionalEmail(email: string): Promise<AddEmailResult> {
+    await this.prepareForFieldEdit();
+    if (!this.state.email) {
+      this.state.email = email;
+    } else {
+      this.state.additionalEmails = [...this.state.additionalEmails, email];
+    }
+    const emails = [this.state.email, ...this.state.additionalEmails].filter(Boolean);
+    return { status: 'added', email, emails, formState: { ...this.state } };
+  }
+
+  async removeEmail(target: { email?: string; index?: number }): Promise<RemoveEmailResult> {
+    await this.prepareForFieldEdit();
+    const list = [this.state.email, ...this.state.additionalEmails].filter(Boolean);
+    if (list.length === 0) {
+      return { status: 'not_found', reason: 'No emails', emails: [], formState: { ...this.state } };
+    }
+    let idx = list.length - 1;
+    if (target.email !== undefined) {
+      idx = list.findIndex((e) => e.toLowerCase() === target.email!.toLowerCase());
+    } else if (target.index !== undefined) {
+      idx = target.index - 1;
+    }
+    if (idx < 0 || idx >= list.length) {
+      return {
+        status: 'not_found',
+        reason: 'Not found',
+        emails: list,
+        formState: { ...this.state },
+      };
+    }
+    const [removed] = list.splice(idx, 1);
+    this.state.email = list[0] ?? '';
+    this.state.additionalEmails = list.slice(1);
+    return {
+      status: 'removed',
+      removedEmail: removed ?? '',
+      emails: list,
+      formState: { ...this.state },
+    };
   }
 
   async saveContact(forceDuplicate: boolean): Promise<SaveContactResult> {
@@ -154,6 +206,7 @@ describe('CrmActionRunner', () => {
       firstName: 'Sarah',
       lastName: 'Jenkinson',
       email: 'sarah@acme.io',
+      additionalEmails: [],
       phone: '415-555-0192',
       description: 'VP Sales',
     });
@@ -268,5 +321,55 @@ describe('CrmActionRunner', () => {
           e.formState.lastName === '',
       ),
     );
+  });
+
+  it('navigates to Contacts list and discards unsaved draft fields', async () => {
+    const crm = new MockCrmController();
+    const events: ServerWsEvent[] = [];
+    const runner = new CrmActionRunner(crm, (e) => events.push(e));
+
+    await runner.executeToolCall({
+      id: 'u-draft',
+      name: 'update_contact_fields',
+      args: { firstName: 'DraftName' },
+    });
+
+    const listRes = await runner.executeToolCall({
+      id: 'nav-list',
+      name: 'navigate_to_contacts_list',
+      args: {},
+    });
+
+    assert.equal(listRes.cancelled, false);
+    assert.equal(listRes.response.response.currentView, 'Contact/list');
+    assert.deepEqual(crm.state, createEmptyFormState());
+  });
+
+  it('adds additional emails via + and removes targeted emails', async () => {
+    const crm = new MockCrmController();
+    const runner = new CrmActionRunner(crm, () => {});
+
+    await runner.executeToolCall({
+      id: 'e1',
+      name: 'update_contact_fields',
+      args: { email: 'primary at acme dot io' },
+    });
+
+    const addRes = await runner.executeToolCall({
+      id: 'e2',
+      name: 'add_additional_email',
+      args: { email: 'backup at acme dot io' },
+    });
+    assert.equal(addRes.cancelled, false);
+    assert.deepEqual(addRes.response.response.emails, ['primary@acme.io', 'backup@acme.io']);
+
+    const remRes = await runner.executeToolCall({
+      id: 'e3',
+      name: 'remove_email',
+      args: { email: 'backup at acme dot io' },
+    });
+    assert.equal(remRes.cancelled, false);
+    assert.equal(remRes.response.response.status, 'removed');
+    assert.deepEqual(remRes.response.response.emails, ['primary@acme.io']);
   });
 });

@@ -111,6 +111,79 @@ export function validateAddStreamNoteArgs(raw: unknown): ValidationResult<{ note
   return { ok: true, value: { note: trimmed } };
 }
 
+export function validateAddEmailArgs(raw: unknown): ValidationResult<{ email: string }> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'Arguments must be a JSON object.' };
+  }
+
+  for (const key of Object.keys(raw)) {
+    if (key !== 'email') {
+      return { ok: false, error: `Unsupported argument: ${key}` };
+    }
+  }
+
+  if (typeof raw.email !== 'string') {
+    return { ok: false, error: '"email" must be a string.' };
+  }
+
+  const clean = sanitizeEnglishPunctuation(raw.email).trim();
+  if (!clean) {
+    return { ok: false, error: '"email" must not be empty.' };
+  }
+  if (!isEnglishAscii(clean)) {
+    return { ok: false, error: '"email" must contain English (ASCII) characters only.' };
+  }
+  if (clean.length > MAX_SHORT_FIELD_LEN) {
+    return { ok: false, error: `"email" exceeds maximum length of ${MAX_SHORT_FIELD_LEN}.` };
+  }
+
+  return { ok: true, value: { email: clean } };
+}
+
+export function validateRemoveEmailArgs(
+  raw: unknown,
+): ValidationResult<{ email?: string; index?: number }> {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: {} };
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'Arguments must be a JSON object.' };
+  }
+
+  for (const key of Object.keys(raw)) {
+    if (key !== 'email' && key !== 'index') {
+      return { ok: false, error: `Unsupported argument: ${key}` };
+    }
+  }
+
+  const out: { email?: string; index?: number } = {};
+  if (raw.email !== undefined) {
+    if (typeof raw.email !== 'string') {
+      return { ok: false, error: '"email" must be a string.' };
+    }
+    const clean = sanitizeEnglishPunctuation(raw.email).trim();
+    if (!clean) {
+      return { ok: false, error: '"email" must not be empty when provided.' };
+    }
+    if (!isEnglishAscii(clean)) {
+      return { ok: false, error: '"email" must contain English (ASCII) characters only.' };
+    }
+    if (clean.length > MAX_SHORT_FIELD_LEN) {
+      return { ok: false, error: `"email" exceeds maximum length of ${MAX_SHORT_FIELD_LEN}.` };
+    }
+    out.email = clean;
+  }
+
+  if (raw.index !== undefined) {
+    if (typeof raw.index !== 'number' || !Number.isInteger(raw.index) || raw.index < 1) {
+      return { ok: false, error: '"index" must be a positive integer (1 or greater).' };
+    }
+    out.index = raw.index;
+  }
+
+  return { ok: true, value: out };
+}
+
 export function validateClientWsMessage(rawText: string): ValidationResult<ClientWsMessage> {
   if (Buffer.byteLength(rawText, 'utf8') > MAX_WS_JSON_BYTES) {
     return { ok: false, error: 'WebSocket message exceeds maximum size.' };

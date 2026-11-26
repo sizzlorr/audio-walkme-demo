@@ -253,11 +253,20 @@ export class Session {
       case 'tool_call_cancellation':
         this.actions.cancelCalls(event.ids);
         break;
-      case 'tool_call':
-        void this.actions.executeToolCall(event.call).then((outcome) => {
-          if (this.disposed || outcome.cancelled) return;
-          this.voice.sendToolResponses([outcome.response]);
-        });
+      case 'tool_calls':
+        void Promise.all(event.calls.map((call) => this.actions.executeToolCall(call))).then(
+          (outcomes) => {
+            if (this.disposed) return;
+            const responses = outcomes
+              .filter(
+                (o): o is Extract<typeof o, { cancelled: false }> => !o.cancelled,
+              )
+              .map((o) => o.response);
+            if (responses.length > 0) {
+              this.voice.sendToolResponses(responses);
+            }
+          },
+        );
         break;
       case 'error':
         this.sendVoiceEvent({

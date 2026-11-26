@@ -1,13 +1,19 @@
 import type { ContactFieldKey } from '../types.js';
 
 export const ESPO_BASE_URL = 'https://demo.us.espocrm.com/';
+export const ESPO_CONTACTS_LIST_URL = 'https://demo.us.espocrm.com/#Contact';
 export const ESPO_CREATE_CONTACT_URL = 'https://demo.us.espocrm.com/#Contact/create';
+export const CONTACTS_LIST_URL_RE = /#Contact(?:\/list)?$/i;
 export const SAVED_CONTACT_URL_RE = /#Contact\/view\/([a-z0-9]+)/i;
 export const EDIT_CONTACT_URL_RE = /#Contact\/edit\/([a-z0-9]+)/i;
 
 export const SELECTORS = {
   authShell: '.navbar-nav',
   loginButton: 'button#btn-login, button[type="submit"]',
+  contactsNavLink: 'li[data-name="Contact"] a',
+  contactsListContainer: '.list-container',
+  createContactButton:
+    'a[data-name="create"][data-action="create"], button[data-name="create"][data-action="create"]',
   fields: {
     firstName: 'input[data-name="firstName"]',
     lastName: 'input[data-name="lastName"]',
@@ -16,6 +22,9 @@ export const SELECTORS = {
     phone: 'div[data-name="phoneNumber"] input.phone-number',
     description: 'textarea[data-name="description"]',
   } satisfies Record<ContactFieldKey, string>,
+  emailInputs: 'div[data-name="emailAddress"] input.email-address',
+  addEmailButton: 'div[data-name="emailAddress"] button[data-action="addEmailAddress"]',
+  removeEmailButton: 'div[data-name="emailAddress"] button[data-action="removeEmailAddress"]',
   viewFields: {
     name: 'div.field[data-name="name"]',
     email: 'div.field[data-name="emailAddress"]',

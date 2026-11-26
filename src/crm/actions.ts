@@ -6,11 +6,13 @@ import {
 } from '../types.js';
 import { AsyncMutex } from '../utils/mutex.js';
 import {
+  validateAddEmailArgs,
   validateAddStreamNoteArgs,
+  validateRemoveEmailArgs,
   validateSaveContactArgs,
   validateUpdateContactArgs,
 } from '../utils/validation.js';
-import { normalizeContactFields } from './normalizer.js';
+import { normalizeContactFields, normalizeEmail } from './normalizer.js';
 
 export type ToolExecutionOutcome =
   | { cancelled: true }
@@ -153,6 +155,16 @@ export class CrmActionRunner {
     signal: AbortSignal,
   ): Promise<Record<string, unknown>> {
     switch (call.name) {
+      case 'navigate_to_contacts_list': {
+        const nav = await this.crm.ensureContactsListView();
+        this.emit({ type: 'state_update', formState: nav.formState });
+        return {
+          status: 'ready',
+          currentView: nav.currentView,
+          formState: nav.formState,
+        };
+      }
+
       case 'navigate_to_create_contact': {
         const nav = await this.crm.ensureCreateContactView();
         this.emit({ type: 'state_update', formState: nav.formState });
@@ -182,6 +194,42 @@ export class CrmActionRunner {
           updatedKeys: updated.updatedKeys,
           formState: updated.formState,
         };
+      }
+
+      case 'add_additional_email': {
+        const validated = validateAddEmailArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const normalizedEmail = normalizeEmail(validated.value.email);
+        const result = await this.crm.addAdditionalEmail(normalizedEmail, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'remove_email': {
+        const validated = validateRemoveEmailArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const target = {
+          email:
+            validated.value.email !== undefined
+              ? normalizeEmail(validated.value.email)
+              : undefined,
+          index: validated.value.index,
+        };
+        const result = await this.crm.removeEmail(target, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
       }
 
       case 'save_contact': {
