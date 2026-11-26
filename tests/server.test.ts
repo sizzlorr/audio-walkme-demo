@@ -346,4 +346,50 @@ describe('AppServer & SessionManager', () => {
 
     await session.dispose();
   });
+
+  it('enforces DEMO_PASSWORD Basic Auth on UI and WebSockets while leaving /api/health open', async () => {
+    const server = await createAppServer({
+      host: '127.0.0.1',
+      port: 0,
+      demoPassword: 'secret-pass',
+      createCrm: () => new StubCrm(),
+      createVoice: () => new StubVoice(),
+    });
+
+    try {
+      const healthRes = await fetch(`http://127.0.0.1:${server.port}/api/health`);
+      assert.equal(healthRes.status, 200);
+
+      const unauthRes = await fetch(`http://127.0.0.1:${server.port}/`);
+      assert.equal(unauthRes.status, 401);
+
+      const authHeader = `Basic ${Buffer.from('eval:secret-pass').toString('base64')}`;
+      const authedRes = await fetch(`http://127.0.0.1:${server.port}/`, {
+        headers: { Authorization: authHeader },
+      });
+      assert.equal(authedRes.status, 200);
+
+      await assert.rejects(
+        new Promise<void>((resolve, reject) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws/voice?sessionId=auth-fail`, {
+            origin: `http://127.0.0.1:${server.port}`,
+          });
+          ws.on('open', () => resolve());
+          ws.on('error', reject);
+        }),
+      );
+
+      const okWs = new WebSocket(`ws://127.0.0.1:${server.port}/ws/voice?sessionId=auth-ok`, {
+        origin: `http://127.0.0.1:${server.port}`,
+        headers: { Authorization: authHeader },
+      });
+      await new Promise<void>((resolve, reject) => {
+        okWs.once('open', () => resolve());
+        okWs.once('error', reject);
+      });
+      okWs.close();
+    } finally {
+      await server.close();
+    }
+  });
 });

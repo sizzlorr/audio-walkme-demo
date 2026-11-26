@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { PlaywrightCrmController, closeSharedBrowser } from './crm/browser.js';
 import { SessionManager } from './session.js';
 import type { CrmController, VoiceSession } from './types.js';
-import { isAllowedWsOrigin } from './utils/validation.js';
+import { isAllowedWsOrigin, isValidBasicAuth } from './utils/validation.js';
 import { GeminiLiveSession } from './voice/gemini-live.js';
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,6 +36,8 @@ interface AppServerOptions {
   maxSessions?: number;
   idleTimeoutMs?: number;
   publicDir?: string;
+  allowedOrigins?: string[];
+  demoPassword?: string;
   createCrm?: () => CrmController;
   createVoice?: () => VoiceSession;
 }
@@ -52,6 +54,13 @@ export async function createAppServer(options: AppServerOptions = {}): Promise<R
   const requestedPort = options.port ?? Number(process.env.PORT ?? 3000);
   const maxSessions = options.maxSessions ?? Number(process.env.MAX_SESSIONS ?? 1);
   const publicDir = resolvePublicDir(options.publicDir);
+  const allowedOrigins =
+    options.allowedOrigins ??
+    (process.env.ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const demoPassword = options.demoPassword ?? process.env.DEMO_PASSWORD ?? '';
   const usedDefaultCrm = !options.createCrm;
 
   const sessionManager = new SessionManager({
@@ -67,6 +76,17 @@ export async function createAppServer(options: AppServerOptions = {}): Promise<R
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeSessions: sessionManager.size, maxSessions });
   });
+
+  if (demoPassword) {
+    app.use((req, res, next) => {
+      if (isValidBasicAuth(req.headers.authorization, demoPassword)) {
+        next();
+        return;
+      }
+      res.setHeader('WWW-Authenticate', 'Basic realm="EspoCRM Voice Agent"');
+      res.status(401).type('text/plain').send('Authentication required.');
+    });
+  }
 
   if (fs.existsSync(publicDir)) {
     app.use(express.static(publicDir));
@@ -86,7 +106,20 @@ export async function createAppServer(options: AppServerOptions = {}): Promise<R
   const actualPort = (httpServer.address() as AddressInfo).port;
 
   httpServer.on('upgrade', (req, socket, head) => {
-    if (!isAllowedWsOrigin(req.headers.origin, actualPort, host)) {
+    if (demoPassword && !isValidBasicAuth(req.headers.authorization, demoPassword)) {
+      socket.write(
+        'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="EspoCRM Voice Agent"\r\nConnection: close\r\n\r\n',
+      );
+      socket.destroy();
+      return;
+    }
+
+    if (
+      !isAllowedWsOrigin(req.headers.origin, actualPort, host, {
+        allowedOrigins,
+        requestHost: req.headers.host,
+      })
+    ) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

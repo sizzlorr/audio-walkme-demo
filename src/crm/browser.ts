@@ -52,7 +52,11 @@ async function getSharedBrowser(headless: boolean): Promise<Browser> {
     }
   }
   sharedBrowserHeadless = headless;
-  sharedBrowserPromise = chromium.launch({ headless });
+  const args =
+    process.env.CHROMIUM_NO_SANDBOX === 'true'
+      ? ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+      : [];
+  sharedBrowserPromise = chromium.launch({ headless, args });
   return sharedBrowserPromise;
 }
 

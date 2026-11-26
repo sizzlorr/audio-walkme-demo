@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   CONTACT_FIELD_KEYS,
   type ClientWsMessage,
@@ -246,12 +247,19 @@ export function isAllowedWsOrigin(
   origin: string | undefined,
   allowedPort: number,
   extraHost?: string,
+  options?: { allowedOrigins?: readonly string[]; requestHost?: string },
 ): boolean {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return false;
+    }
+    if (options?.allowedOrigins && options.allowedOrigins.length > 0) {
+      return options.allowedOrigins.includes(parsed.origin);
+    }
+    if (parsed.protocol === 'https:' && options?.requestHost && parsed.host === options.requestHost) {
+      return true;
     }
     const allowedHosts = new Set(['localhost', '127.0.0.1']);
     if (extraHost && extraHost !== '0.0.0.0') {
@@ -266,4 +274,18 @@ export function isAllowedWsOrigin(
   } catch {
     return false;
   }
+}
+
+export function isValidBasicAuth(
+  authHeader: string | undefined,
+  expectedPassword: string,
+): boolean {
+  if (!expectedPassword) return true;
+  if (!authHeader || !authHeader.startsWith('Basic ')) return false;
+  const decoded = Buffer.from(authHeader.slice(6).trim(), 'base64').toString('utf8');
+  const colonIdx = decoded.indexOf(':');
+  if (colonIdx === -1) return false;
+  const providedBuf = Buffer.from(decoded.slice(colonIdx + 1), 'utf8');
+  const expectedBuf = Buffer.from(expectedPassword, 'utf8');
+  return providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf);
 }

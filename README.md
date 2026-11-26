@@ -57,6 +57,41 @@ Real-time, voice-driven local web application that operates EspoCRM's public dem
 
 ---
 
+## Deploy to Google Cloud Run
+
+Because the app uses Playwright Chromium and persistent WebSockets (`/ws/voice` + `/ws/screen`), deploy the included [`Dockerfile`](Dockerfile):
+
+### Option A — Google Cloud Console (via GitHub, no CLI needed)
+1. Push this repo to GitHub (never commit `.env`).
+2. In **Google Cloud Console → Cloud Run → Create Service**, select **Continuously deploy from a repository** and choose **Dockerfile**.
+3. Configure **Container, Networking, Security**:
+   * **Container port:** `8080`
+   * **Memory:** `2 GiB`, **CPU:** `2`
+   * **Request timeout:** `3600` seconds
+   * **Minimum instances:** `0`, **Maximum instances:** `1` *(keeps `/ws/voice` + `/ws/screen` on the same in-memory `SessionManager`)*
+   * **Session affinity:** Enabled
+   * **Authentication:** Allow public access (unauthenticated invocations)
+   * **Environment variables / Secrets:**
+     * `GEMINI_API_KEY` = your Google AI Studio key *(use Secret Manager)*
+     * `DEMO_PASSWORD` *(optional)* — protects the public demo URL with HTTP Basic Auth while keeping `/api/health` open.
+
+### Option B — CLI (`gcloud`)
+```bash
+gcloud run deploy contacts-walker-ai \
+  --source . \
+  --region us-central1 \
+  --memory 2Gi \
+  --cpu 2 \
+  --timeout 3600 \
+  --min-instances 0 \
+  --max-instances 1 \
+  --session-affinity \
+  --allow-unauthenticated \
+  --set-env-vars "GEMINI_API_KEY=YOUR_KEY,DEMO_PASSWORD=YOUR_OPTIONAL_PASSCODE"
+```
+
+---
+
 ## Evaluator Test Script (Full Coverage)
 
 Start the app (`npm run dev` or `npm run build && npm start`) and open `http://127.0.0.1:3000`.

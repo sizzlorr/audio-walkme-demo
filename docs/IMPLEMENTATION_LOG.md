@@ -33,7 +33,11 @@ High-level milestone summary for `contacts-walker-ai` (see [`IMPLEMENTATION_PLAN
 - Removed unused interfaces/exports (`NavigateResult`, `UpdateFieldsResult`, `ToolStatus` alias, `RawContactFields`, `ESPO_CREATE_CONTACT_URL`, `.brand-row`) and consolidated tests into 6 high-signal suites: `normalizer`, `validation`, `mutex`, `actions`, `gemini-live`, and `server`.
 - Rewrote [`../README.md`](../README.md) with architecture docs and a 12-scenario full-coverage evaluator test script.
 
+## 7. Cloud Run Deployment Readiness
+- Added HTTPS reverse-proxy `Origin` support (`ALLOWED_ORIGINS` / same-host HTTPS) and optional `DEMO_PASSWORD` constant-time HTTP Basic Auth on UI + WS endpoints (leaving `/api/health` open) in [`../src/utils/validation.ts`](../src/utils/validation.ts) and [`../src/server.ts`](../src/server.ts).
+- Added container Chromium flags (`CHROMIUM_NO_SANDBOX=true`) in [`../src/crm/browser.ts`](../src/crm/browser.ts), [`../Dockerfile`](../Dockerfile), [`../.dockerignore`](../.dockerignore), and Cloud Run instructions in [`../README.md`](../README.md).
+
 ## Current Verification Status
 - `npm run typecheck`, `npm run build`, and `node --check src/public/app.js`: exited `0`.
-- `npm test` (`tsx --test tests/*.test.ts`): **32/32 tests passed** (10 suites, 0 failures).
+- `npm test` (`tsx --test tests/*.test.ts`): **34/34 tests passed** (10 suites, 0 failures).
 - `npm run smoke`: verified live against `https://demo.us.espocrm.com/` (Contacts list navigation, cancel, multi-email `+`/`×`, save, Stream post, and CDP frames).

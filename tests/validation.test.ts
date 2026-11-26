@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isAllowedEspoUrl,
   isAllowedWsOrigin,
+  isValidBasicAuth,
   sanitizeEnglishPunctuation,
   validateAddEmailArgs,
   validateAddStreamNoteArgs,
@@ -118,5 +119,32 @@ describe('WebSocket & URL security validators', () => {
     assert.equal(isAllowedWsOrigin('http://localhost:9999', 3000), false);
     assert.equal(isAllowedWsOrigin('https://evil.example.com', 3000), false);
     assert.equal(isAllowedWsOrigin(undefined, 3000), false);
+    assert.equal(
+      isAllowedWsOrigin('https://demo-xyz.a.run.app', 8080, '0.0.0.0', {
+        requestHost: 'demo-xyz.a.run.app',
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedWsOrigin('https://evil.example.com', 8080, '0.0.0.0', {
+        requestHost: 'demo-xyz.a.run.app',
+      }),
+      false,
+    );
+    assert.equal(
+      isAllowedWsOrigin('https://custom.example.com', 8080, '0.0.0.0', {
+        allowedOrigins: ['https://custom.example.com'],
+      }),
+      true,
+    );
+  });
+
+  it('validates HTTP Basic Auth with constant-time password check', () => {
+    const valid = `Basic ${Buffer.from('demo:secret123').toString('base64')}`;
+    const wrong = `Basic ${Buffer.from('demo:nope').toString('base64')}`;
+    assert.equal(isValidBasicAuth(valid, 'secret123'), true);
+    assert.equal(isValidBasicAuth(wrong, 'secret123'), false);
+    assert.equal(isValidBasicAuth(undefined, 'secret123'), false);
+    assert.equal(isValidBasicAuth('Bearer abc', 'secret123'), false);
   });
 });

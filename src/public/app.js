@@ -66,7 +66,11 @@ let browserSttShouldRun = false;
 let browserSttRestartTimer = null;
 const browserResultBubbles = new Map();
 const pendingTypedTexts = [];
-let lastAssistantText = '';
+const recentAssistantTexts = [];
+let lastTrackedAssistantBubble = null;
+
+const ECHO_GRACE_MS = 4000;
+let lastPlaybackAt = 0;
 
 let captureCtx = null;
 let micStream = null;
@@ -109,16 +113,19 @@ const audioState = {
 
     const startAt = Math.max(ctx.currentTime, nextPlayTime);
     nextPlayTime = startAt + audioBuffer.duration;
+    lastPlaybackAt = Date.now();
     activePlaybackSources.add(source);
 
     source.onended = () => {
       activePlaybackSources.delete(source);
+      lastPlaybackAt = Date.now();
       source.disconnect();
     };
     source.start(startAt);
   },
 
   clearPlayback() {
+    lastPlaybackAt = Date.now();
     for (const source of activePlaybackSources) {
       try {
         source.stop();
@@ -250,7 +257,9 @@ function resetInspector() {
   activeTranscriptBubbles.assistant = null;
   browserResultBubbles.clear();
   pendingTypedTexts.length = 0;
-  lastAssistantText = '';
+  recentAssistantTexts.length = 0;
+  lastTrackedAssistantBubble = null;
+  lastPlaybackAt = 0;
   ttfaBadge.textContent = '—';
   bargeInBadge.textContent = '0';
   lastSlots = {};
@@ -336,11 +345,32 @@ function normalizeEchoText(value) {
 }
 
 function isAssistantEcho(text) {
-  if (activePlaybackSources.size === 0) return false;
+  const withinPlaybackWindow =
+    activePlaybackSources.size > 0 || Date.now() - lastPlaybackAt <= ECHO_GRACE_MS;
+  if (!withinPlaybackWindow) return false;
   const spoken = normalizeEchoText(text);
   if (!spoken) return false;
-  const assistantNorm = normalizeEchoText(lastAssistantText);
-  return assistantNorm !== '' && assistantNorm.includes(spoken);
+  const spokenWords = spoken.split(' ');
+  const isPlaying = activePlaybackSources.size > 0;
+
+  for (const recent of recentAssistantTexts) {
+    const assistantNorm = normalizeEchoText(recent);
+    if (!assistantNorm) continue;
+    if (assistantNorm.includes(spoken) && (isPlaying || spokenWords.length >= 3)) {
+      return true;
+    }
+    if (spokenWords.length >= 3) {
+      const assistantWordSet = new Set(assistantNorm.split(' '));
+      let matched = 0;
+      for (const word of spokenWords) {
+        if (assistantWordSet.has(word)) matched += 1;
+      }
+      if (matched / spokenWords.length >= 0.65) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function renderBrowserUserResult(resultIndex, transcript, isFinal) {
@@ -419,7 +449,18 @@ function startBrowserStt() {
     for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
       const res = ev.results[i];
       const text = (res?.[0]?.transcript ?? '').trim();
-      if (!text || isAssistantEcho(text)) continue;
+      if (!text) continue;
+      if (isAssistantEcho(text)) {
+        const existing = browserResultBubbles.get(i);
+        if (existing) {
+          if (activeTranscriptBubbles.user === existing) {
+            activeTranscriptBubbles.user = null;
+          }
+          existing.remove();
+          browserResultBubbles.delete(i);
+        }
+        continue;
+      }
       renderBrowserUserResult(i, text, Boolean(res.isFinal));
     }
   };
@@ -521,7 +562,18 @@ function appendTranscript(role, text, isFinal) {
     body.textContent += text;
   }
   if (role === 'assistant') {
-    lastAssistantText = body.textContent.trim();
+    const bodyText = body.textContent.trim();
+    if (bodyText) {
+      if (lastTrackedAssistantBubble === bubble && recentAssistantTexts.length > 0) {
+        recentAssistantTexts[recentAssistantTexts.length - 1] = bodyText;
+      } else {
+        lastTrackedAssistantBubble = bubble;
+        recentAssistantTexts.push(bodyText);
+        if (recentAssistantTexts.length > 3) {
+          recentAssistantTexts.shift();
+        }
+      }
+    }
   }
   if (isFinal) {
     finalizeTranscriptBubble(role);
