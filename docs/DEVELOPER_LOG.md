@@ -239,6 +239,40 @@ Ongoing record of technical concerns, architectural trade-offs, suggestions, and
 
 ---
 
+## Bugfix — Non-English ASR Filtering & Multi-Layer Response Deduplication (2026-11-26)
+### Concerns / Risks Observed
+- **Gemini Developer API Multilingual ASR Drift:** Because `@google/genai` rejects `inputAudioTranscription.languageCodes` on the Gemini Developer API (Vertex AI only), Google's separate ASR stream can occasionally transcribe accented English phrases into Cyrillic (e.g., `"Привет, ВКонтакте."`) even when Gemini's native audio model understood English (`"Create a contact"`). Suppressing non-ASCII transcription chunks keeps Cyrillic hallucinations out of the UI while preserving model audio understanding.
+- **Overlapping `toolCall` Turns & Streaming Finalization:** Sequential `toolCall` messages dispatched while the first CRM call awaits the mutex previously flushed two separate `sendToolResponses` calls, generating duplicate spoken/text confirmations whose `isFinal: false` streaming chunks bypassed the single-chunk `appendTranscript` dedupe check.
+### Suggestions / Improvements
+- Coalescing in-flight `tool_calls` batches in `Session`, tracking `lastFinalizedAssistantText` in `GeminiLiveSession`, deduplicating on finalization in `finalizeTranscriptBubble`, and keeping `addAdditionalEmail()` idempotent prevents duplicate UI bubbles and duplicate CRM rows even if the Live API streams overlapping events.
+
+---
+
+## Bugfix — Lock `USER` Voice Transcript to `en-US` via Browser `SpeechRecognition` (2026-11-26)
+### Concerns / Risks Observed
+- **Non-English Latin-Script ASR Hallucinations (`"Kontaktliste"`):** Because `@google/genai`'s Gemini Developer API converter rejects `inputAudioTranscription.languageCodes`, server-side ASR always uses auto-language detection and can produce non-English Latin words (e.g., German `"Kontaktliste"` for `"contacts list"`) that pass ASCII filtering.
+- **Speaker-Echo Leak into Browser `SpeechRecognition`:** Browser `SpeechRecognition` captures acoustic playback independently of our `AudioWorklet` pipeline, so `isAssistantEcho()` guards against speaker playback leaking back into `USER` bubbles while `activePlaybackSources.size > 0`.
+### Suggestions / Improvements
+- Keeping Gemini's raw 16 kHz PCM upload and `inputAudioTranscription: {}` intact preserves model audio comprehension, server TTFA latency metrics, and automatic fallback in browsers without Web Speech API support.
+
+---
+
+## Documentation Update — Full-Coverage Evaluator Test Script in `README.md` (2026-11-26)
+### Concerns / Risks Observed
+- **Demo Duplicate Sensitivity:** EspoCRM's public demo database is shared across users and periodically resets, so triggering `duplicate_warning` deterministically during evaluation works best by creating one synthetic contact and immediately repeating a second create with the same name/email.
+### Suggestions / Improvements
+- Organizing the evaluator checklist into 12 self-contained scenarios (plus CLI verification) allows testing every implemented tool and edge case sequentially or individually.
+
+---
+
+## UI Layout Update — Move Sidebar & Chat to Right Side (2026-11-26)
+### Concerns / Risks Observed
+- None — all JavaScript element hooks rely on IDs (`#crmCanvas`, `#transcriptLog`, etc.), so reordering `.viewport` and `.sidebar` leaves logic untouched.
+### Suggestions / Improvements
+- Keeping the DOM order (`<main>` then `<aside>`) aligned with visual order preserves logical Tab/accessibility flow from EspoCRM viewport to sidebar controls.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 ### Concerns / Risks Observed

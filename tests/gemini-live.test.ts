@@ -238,4 +238,93 @@ describe('GeminiLiveSession', () => {
 
     await mock.session.dispose();
   });
+
+  it('filters non-English ASR Cyrillic chunks and sanitizes English smart punctuation', async () => {
+    const mock = createMockSession();
+    const events: VoiceSessionEvent[] = [];
+    mock.session.onEvent((e) => events.push(e));
+    await mock.session.connect();
+
+    const cb = mock.getCallbacks();
+
+    // Non-ASCII Cyrillic ASR hallucination should not be emitted to UI transcripts
+    cb.onmessage({
+      serverContent: {
+        inputTranscription: { text: 'Привет, ВКонтакте.', finished: true },
+      },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: { text: 'Игнорировать', finished: true },
+      },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: {
+        inputTranscription: { text: 'I’ve opened it…', finished: true },
+      },
+    } as LiveServerMessage);
+
+    const emittedTexts = events
+      .filter((e) => e.type === 'transcript' && e.text !== '')
+      .map((e) => (e.type === 'transcript' ? `${e.role}:${e.text}` : ''));
+
+    assert.deepEqual(emittedTexts, ["user:I've opened it..."]);
+
+    await mock.session.dispose();
+  });
+
+  it('suppresses duplicate assistant output across turnComplete until a new user turn', async () => {
+    const mock = createMockSession();
+    const events: VoiceSessionEvent[] = [];
+    mock.session.onEvent((e) => events.push(e));
+    await mock.session.connect();
+
+    const cb = mock.getCallbacks();
+
+    // Turn 1: assistant speaks and completes without finished=true flag
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: { text: "I've added the second email address." },
+      },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: { turnComplete: true },
+    } as LiveServerMessage);
+
+    // Spurious repeat arrives with no intervening user turn -> suppressed
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: {
+          text: "I've added the second email address.",
+          finished: true,
+        },
+      },
+    } as LiveServerMessage);
+
+    // Genuine new user turn clears lastFinalizedAssistantText
+    cb.onmessage({
+      serverContent: {
+        inputTranscription: { text: 'Add another email.', finished: true },
+      },
+    } as LiveServerMessage);
+    cb.onmessage({
+      serverContent: {
+        outputTranscription: {
+          text: "I've added the second email address.",
+          finished: true,
+        },
+      },
+    } as LiveServerMessage);
+
+    const assistantTexts = events
+      .filter((e) => e.type === 'transcript' && e.role === 'assistant' && e.text)
+      .map((e) => (e.type === 'transcript' ? e.text : ''));
+
+    assert.deepEqual(assistantTexts, [
+      "I've added the second email address.",
+      "I've added the second email address.",
+    ]);
+
+    await mock.session.dispose();
+  });
 });

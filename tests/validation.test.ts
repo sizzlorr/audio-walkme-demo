@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isAllowedEspoUrl,
   isAllowedWsOrigin,
+  sanitizeEnglishPunctuation,
   validateAddEmailArgs,
   validateAddStreamNoteArgs,
   validateClientWsMessage,
@@ -30,6 +31,8 @@ describe('tool argument validators', () => {
 
     const smartQuote = validateUpdateContactArgs({ lastName: 'O’Connor' });
     assert.deepEqual(smartQuote, { ok: true, value: { lastName: "O'Connor" } });
+
+    assert.equal(sanitizeEnglishPunctuation('Wait… “ok”—yes'), 'Wait... "ok"-yes');
   });
 
   it('validates save_contact args', () => {

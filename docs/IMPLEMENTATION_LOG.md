@@ -356,6 +356,51 @@ Chronological record of completed steps from [`IMPLEMENTATION_PLAN.md`](IMPLEMEN
 
 ---
 
+## Bugfix — Non-English ASR Filtering & Multi-Layer Response Deduplication (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/utils/validation.ts`](../src/utils/validation.ts) — Normalized typographic ellipsis (`\u2026`) to ASCII `...` in `sanitizeEnglishPunctuation()`.
+  - [`../src/voice/gemini-live.ts`](../src/voice/gemini-live.ts) — Sanitized `inputTranscription`/`outputTranscription` chunks, filtered non-ASCII/Cyrillic ASR hallucinations before emitting `transcript` events, tracked `lastFinalizedAssistantText` (cleared on user turns/barge-in), and suppressed back-to-back duplicate assistant transcript emissions.
+  - [`../src/session.ts`](../src/session.ts) — Added `inFlightToolBatches` + `pendingToolResponses` coalescing (with `try/finally` accounting and `cancelledToolIds` exclusion) so overlapping `toolCall` messages flush in a single `sendToolResponses()` call.
+  - [`../src/public/app.js`](../src/public/app.js) — Added `finalizeTranscriptBubble(role)` to drop empty bubbles and remove streaming duplicate same-role bubbles on finalization (`isFinal`, role switch, `tool_event`, `interrupt`).
+  - [`../src/crm/browser.ts`](../src/crm/browser.ts) — Made `addAdditionalEmail()` case-insensitively idempotent when the requested email already exists in the form rows.
+  - [`../src/voice/prompt.ts`](../src/voice/prompt.ts) — Reinforced Rule 1 to never repeat the same confirmation twice in a row.
+  - [`../tests/validation.test.ts`](../tests/validation.test.ts), [`../tests/gemini-live.test.ts`](../tests/gemini-live.test.ts), [`../tests/session.test.ts`](../tests/session.test.ts) — Added unit tests covering ellipsis sanitization, Cyrillic ASR suppression, cross-turn assistant deduplication, and overlapping `tool_calls` coalescing with cancellation filtering.
+- **Verification:**
+  - `npm run typecheck` (`tsc --noEmit`), `npm run build` (`tsc`), and `node --check src/public/app.js`: exited `0`.
+  - `npm test` (`tsx --test tests/*.test.ts`): **39/39 tests passed** (13 suites, 0 failures).
+
+---
+
+## Bugfix — Lock `USER` Voice Transcript to `en-US` via Browser `SpeechRecognition` (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/public/app.js`](../src/public/app.js) — Added `SpeechRecognition` / `webkitSpeechRecognition` (`lang = 'en-US'`, `continuous = true`, `interimResults = true`) integrated with `startMic`, `stopMic`, and `toggleMute`; suppressed Gemini's multilingual server `inputTranscription` for voice turns while `browserSttActive` is true (preserving server echoes for `pendingTypedTexts`), added speaker-echo suppression (`isAssistantEcho`) during active playback, and automatically fell back to server `inputTranscription` if `SpeechRecognition` is unsupported or errors out.
+- **Verification:**
+  - `node --check src/public/app.js`, `npm run typecheck`, and `npm run build`: exited `0`.
+  - `npm test` (`tsx --test tests/*.test.ts`): **39/39 tests passed** (13 suites, 0 failures).
+
+---
+
+## Documentation Update — Full-Coverage Evaluator Test Script in `README.md` (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../README.md`](../README.md) — Rewrote the Evaluator Test Script section (`Evaluator Test Script (Full Coverage)`) to cover all 8 CRM tools (`navigate_to_contacts_list`, `navigate_to_create_contact`, `update_contact_fields`, `add_additional_email`, `remove_email`, `save_contact`, `cancel_contact`, `add_stream_note`), phonetic/spelled/phone normalization, animated cursor + ripple highlights, form questions & validation errors, duplicate warnings & `forceDuplicate`, post-save in-place edits, barge-in & off-topic/out-of-scope tangents, mute/text fallback/English-only guard, reconnect/teardown, and CLI verification commands.
+- **Verification:**
+  - Re-read [`../README.md`](../README.md) to verify formatting, accurate selector/tool names, and consistency with `docs/SPEC.md` and `src/`.
+
+---
+
+## UI Layout Update — Move Sidebar & Chat to Right Side (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/public/index.html`](../src/public/index.html) — Reordered `.app-shell` children so `<main class="viewport">` (EspoCRM canvas) renders on the left and `<aside class="sidebar">` (controls, Live Inspector, tool log, and chat transcript) renders on the right.
+  - [`../src/public/styles.css`](../src/public/styles.css) — Switched `.sidebar` divider from `border-right` to `border-left`.
+- **Verification:**
+  - `npm test` (`tsx --test tests/*.test.ts`): verified passing after layout change.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 - **Status:** Done | Blocked

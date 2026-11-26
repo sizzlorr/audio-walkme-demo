@@ -7,6 +7,7 @@ import {
   type Session as SdkLiveSession,
 } from '@google/genai';
 import type { ToolResponsePayload, VoiceSession, VoiceSessionEvent } from '../types.js';
+import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/validation.js';
 import { SYSTEM_INSTRUCTION, TOOL_DECLARATIONS } from './prompt.js';
 
 export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
@@ -43,6 +44,7 @@ export class GeminiLiveSession implements VoiceSession {
   private activeAssistantTranscript = false;
   private currentUserText = '';
   private currentAssistantText = '';
+  private lastFinalizedAssistantText = '';
 
   constructor(options: GeminiLiveOptions = {}) {
     this.apiKey = options.apiKey;
@@ -71,6 +73,10 @@ export class GeminiLiveSession implements VoiceSession {
       this.currentUserText = '';
     } else {
       if (!this.activeAssistantTranscript) return;
+      const finalized = this.currentAssistantText.trim();
+      if (finalized) {
+        this.lastFinalizedAssistantText = finalized;
+      }
       this.activeAssistantTranscript = false;
       this.currentAssistantText = '';
     }
@@ -142,6 +148,7 @@ export class GeminiLiveSession implements VoiceSession {
 
     this.finalizeTranscript('assistant');
     this.finalizeTranscript('user');
+    this.lastFinalizedAssistantText = '';
     this.turnStartMs = Date.now();
     this.awaitingFirstAudio = true;
 
@@ -213,6 +220,7 @@ export class GeminiLiveSession implements VoiceSession {
     if (sc.interrupted) {
       this.finalizeTranscript('user');
       this.finalizeTranscript('assistant');
+      this.lastFinalizedAssistantText = '';
       this.bargeInCount += 1;
       this.awaitingFirstAudio = false;
       this.turnStartMs = null;
@@ -222,6 +230,7 @@ export class GeminiLiveSession implements VoiceSession {
 
     if (sc.inputTranscription?.text || sc.inputTranscription?.finished) {
       this.finalizeTranscript('assistant');
+      this.lastFinalizedAssistantText = '';
       const isFinal = Boolean(sc.inputTranscription.finished);
       if (isFinal) {
         this.turnStartMs = Date.now();
@@ -230,48 +239,67 @@ export class GeminiLiveSession implements VoiceSession {
         this.turnStartMs = Date.now();
         this.awaitingFirstAudio = true;
       }
-      const chunk = sc.inputTranscription.text ?? '';
-      const isDuplicateFinal =
-        isFinal &&
-        chunk.trim() !== '' &&
-        chunk.trim() === this.currentUserText.trim();
+      const chunk = sanitizeEnglishPunctuation(sc.inputTranscription.text ?? '');
+      if (chunk !== '' && !isEnglishAscii(chunk)) {
+        if (isFinal) {
+          this.finalizeTranscript('user');
+        }
+      } else {
+        const isDuplicateFinal =
+          isFinal &&
+          chunk.trim() !== '' &&
+          chunk.trim() === this.currentUserText.trim();
 
-      if (chunk && !isDuplicateFinal) {
-        this.currentUserText += chunk;
-        this.activeUserTranscript = !isFinal;
-        this.emit({
-          type: 'transcript',
-          role: 'user',
-          text: chunk,
-          isFinal,
-        });
-        if (isFinal) this.currentUserText = '';
-      } else if (isFinal) {
-        this.finalizeTranscript('user');
+        if (chunk && !isDuplicateFinal) {
+          this.currentUserText += chunk;
+          this.activeUserTranscript = !isFinal;
+          this.emit({
+            type: 'transcript',
+            role: 'user',
+            text: chunk,
+            isFinal,
+          });
+          if (isFinal) this.currentUserText = '';
+        } else if (isFinal) {
+          this.finalizeTranscript('user');
+        }
       }
     }
 
     if (sc.outputTranscription?.text || sc.outputTranscription?.finished) {
       this.finalizeTranscript('user');
       const isFinal = Boolean(sc.outputTranscription.finished);
-      const chunk = sc.outputTranscription.text ?? '';
-      const isDuplicateFinal =
-        isFinal &&
-        chunk.trim() !== '' &&
-        chunk.trim() === this.currentAssistantText.trim();
+      const chunk = sanitizeEnglishPunctuation(sc.outputTranscription.text ?? '');
+      if (chunk !== '' && !isEnglishAscii(chunk)) {
+        if (isFinal) {
+          this.finalizeTranscript('assistant');
+        }
+      } else {
+        const trimmedChunk = chunk.trim();
+        const isDuplicate =
+          trimmedChunk !== '' &&
+          ((isFinal && trimmedChunk === this.currentAssistantText.trim()) ||
+            (!this.activeAssistantTranscript && trimmedChunk === this.lastFinalizedAssistantText));
 
-      if (chunk && !isDuplicateFinal) {
-        this.currentAssistantText += chunk;
-        this.activeAssistantTranscript = !isFinal;
-        this.emit({
-          type: 'transcript',
-          role: 'assistant',
-          text: chunk,
-          isFinal,
-        });
-        if (isFinal) this.currentAssistantText = '';
-      } else if (isFinal) {
-        this.finalizeTranscript('assistant');
+        if (chunk && !isDuplicate) {
+          this.currentAssistantText += chunk;
+          this.activeAssistantTranscript = !isFinal;
+          this.emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: chunk,
+            isFinal,
+          });
+          if (isFinal) {
+            const finalized = this.currentAssistantText.trim();
+            if (finalized) {
+              this.lastFinalizedAssistantText = finalized;
+            }
+            this.currentAssistantText = '';
+          }
+        } else if (isFinal) {
+          this.finalizeTranscript('assistant');
+        }
       }
     }
 

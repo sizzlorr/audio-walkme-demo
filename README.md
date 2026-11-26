@@ -57,14 +57,46 @@ Real-time, voice-driven local web application that operates EspoCRM's public dem
 
 ---
 
-## 60-Second Evaluator Test Script
+## Evaluator Test Script (Full Coverage)
 
-Start the app (`npm run dev` or `npm run build && npm start`) and open `http://127.0.0.1:3000`:
+Start the app (`npm run dev` or `npm run build && npm start`) and open `http://127.0.0.1:3000`.
 
-1. **Guided Navigation:** Click **Start Voice Session** (or type in the **Text fallback** input) and say: *"Walk me through creating a new contact."*
-   * Verify the right-hand `<canvas>` logs into EspoCRM, navigates to `#Contact/create`, and the agent asks concisely for contact details.
-2. **Live Slot Filling & Corrections:** Say: *"First name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, phone 415 555 0192."*
-   * Verify normalized values appear in **Live Inspector → Contact Slots**, fields highlight visually before typing on the canvas, and `tool_event` timings are logged.
-3. **Barge-In & Off-Topic Tangent:** While the agent is speaking, interrupt and ask: *"Wait—what's the capital of France? Also change the email to sarah.j at acme dot io and clear description."*
-   * Verify agent audio halts immediately (`Barge-Ins` increments), the off-topic question is answered in one sentence without resetting form state, and `email` updates live.
-4. **Save, Duplicate Modal & Stream Note:** Say: *"Save it."* If EspoCRM flags a duplicate contact, confirm *"Save anyway."* Once `#Contact/view/<id>` appears, accept the offer to post a follow-up Stream note (e.g., *"Intro call scheduled for Monday."*).
+> Remember: `demo.us.espocrm.com` is a shared public instance — dictate or type **synthetic test data only**.
+
+1. **Session Start, Auto-Login & Live Controls:** Click **Start Voice Session**.
+   * Verify the right-hand `<canvas>` automatically logs into EspoCRM (no blank `about:blank` frame), the live URL badge updates, the **Mic** meter reacts to speech, `TTFA` updates on the first reply, and `USER` speech transcripts lock to English (`en-US` Web Speech API where supported).
+2. **Two-Step Guided Navigation (`navigate_to_contacts_list` → `navigate_to_create_contact`):**
+   * Say: *"Go to the contacts list."* — Verify the virtual cursor glides to **Contacts** in the nav menu and opens `#Contact`, and the agent confirms you can add a contact next.
+   * Say: *"Create a new contact."* (or *"Walk me through creating a contact."*) — Verify the cursor clicks **Create Contact** (`#Contact/create`) and the agent prompts for first name, last name, and email or phone.
+3. **Form Questions & Required-Field Validation (`save_contact` → `validation_error`):**
+   * Ask: *"Is email required?"* and then say *"Save it."* before entering a Last Name.
+   * Verify the agent answers accurately from live `formState` (only **Last Name** is required) and surfaces EspoCRM's `validation_error` cleanly without losing the form.
+4. **Batched Slot Filling & Spoken Normalization (`update_contact_fields`):**
+   * Say: *"First name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, phone plus one 415 555 0192, description VP of Engineering."*
+   * Verify a single batched `update_contact_fields` entry in **Tool Execution Log**, visible animated cursor glide → click ripple + blue highlight → pause → fill sequence, normalized values (`Sarah`, `Jenkinson`, `sarah@acme.io`, `+14155550192`, `VP of Engineering`), and slot pulse updates in **Live Inspector**.
+5. **Additional Emails (`+`) & Email Removal (`×`) (`add_additional_email`, `remove_email`):**
+   * Say: *"Add another email sarah dot alt at acme dot io."* then *"Add another email backup at acme dot io."* — Verify the cursor clicks `+`, fills rows 2 and 3, and **Live Inspector → email** shows all addresses.
+   * Say: *"Remove the second email."* then *"Remove backup at acme dot io."* — Verify both index-targeted and address-targeted removals click `×` and update the DOM and **Live Inspector**.
+6. **Barge-In, Mid-Flow Correction, Clearing & Tangents:**
+   * While the agent is speaking, interrupt: *"Wait—what's the capital of France? Also change the last name to O'Connor and clear description."* (You can also test an unsupported CRM ask such as *"Can you create an Opportunity?"*)
+   * Verify agent audio stops immediately (`Barge-Ins` increments), the off-topic/out-of-scope question is answered concisely without resetting form state, `lastName` becomes `O'Connor`, `description` clears to `—`, and untouched fields remain intact.
+7. **Cancel / Discard Draft (`cancel_contact`):**
+   * Say: *"Cancel this contact."*
+   * Verify the cursor clicks **Cancel** (confirming EspoCRM's discard dialog if shown), the form exits, **Live Inspector** slots reset to `—`, and confirmation is spoken only after tool completion.
+8. **Save Contact & Duplicate-Warning Handling (`save_contact` & `forceDuplicate`):**
+   * Say *"Create a new contact"*, fill *"First name Alex, last name M-E-R-C-E-R, email alex at acme dot io, phone 415 555 0188"*, and say *"Save it."* — Verify `#Contact/view/<id>` loads and the agent offers to post a Stream note.
+   * Repeat *"Create a new contact"* with the same details and say *"Save it."* to trigger EspoCRM's duplicate dialog (`duplicate_warning`). Verify you can confirm *"Save anyway."* (`forceDuplicate: true`), OR edit a field (auto-dismisses the modal), OR cancel (`cancel_contact`).
+9. **Post-Save In-Place Editing (`update_contact_fields` on `#Contact/view/<id>`):**
+   * While viewing `#Contact/view/<id>`, say: *"Change the phone number to 415 555 0199."*
+   * Verify the agent clicks **Edit** on the open record (`#Contact/edit/<id>`) rather than navigating to `#Contact/create`, updates only `phone`, and persists when you say *"Save it."*
+10. **Post-Save Stream Follow-Up Note (`add_stream_note`):**
+    * On `#Contact/view/<id>`, say: *"Add a stream note: Intro call scheduled for Monday."*
+    * Verify the cursor opens the **Stream** tab if hidden, types the note, clicks **Post**, and the entry renders in EspoCRM's Stream panel.
+11. **Mute, Text Fallback, English-Only Guard & Clean Teardown:**
+    * Click **Mute Mic** (verify mic meter drops to `0%`) and type `Go to contacts list` in **Text fallback** → press **Send** (verify CRM navigates to `#Contact`).
+    * Submit non-ASCII text (e.g., `Привіт`) in **Text fallback** to confirm the English-only guard rejects it (`Only English (ASCII) text is supported.`).
+    * Click **Reconnect** or **Stop Voice Session** to verify clean WebSocket, Gemini Live, and Playwright Chromium teardown.
+12. **Automated Verification Suite (Optional CLI Checks):**
+    * `npm run typecheck` — strict TypeScript check (`tsc --noEmit`).
+    * `npm test` — full unit and Express/WebSocket integration test suite.
+    * `npm run smoke` — automated live Playwright + CDP screencast run against `demo.us.espocrm.com` (list navigation, cancel, multi-email `+`/`×`, save, and Stream post).

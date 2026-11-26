@@ -5,6 +5,7 @@ import {
   type CrmController,
   type ScreencastFrame,
   type ServerWsEvent,
+  type ToolResponsePayload,
   type VoiceSession,
   type VoiceSessionEvent,
 } from './types.js';
@@ -29,6 +30,9 @@ export class Session {
   private disposed = false;
   private lastUrl = '';
   private lastFrame: ScreencastFrame | null = null;
+  private inFlightToolBatches = 0;
+  private pendingToolResponses: ToolResponsePayload[] = [];
+  private readonly cancelledToolIds = new Set<string>();
 
   constructor(options: {
     id: string;
@@ -251,22 +255,40 @@ export class Session {
         });
         break;
       case 'tool_call_cancellation':
+        for (const id of event.ids) {
+          this.cancelledToolIds.add(id);
+        }
+        this.pendingToolResponses = this.pendingToolResponses.filter(
+          (r) => !this.cancelledToolIds.has(r.id),
+        );
         this.actions.cancelCalls(event.ids);
         break;
       case 'tool_calls':
-        void Promise.all(event.calls.map((call) => this.actions.executeToolCall(call))).then(
-          (outcomes) => {
+        this.inFlightToolBatches += 1;
+        void (async () => {
+          try {
+            const outcomes = await Promise.all(
+              event.calls.map((call) => this.actions.executeToolCall(call)),
+            );
             if (this.disposed) return;
-            const responses = outcomes
-              .filter(
-                (o): o is Extract<typeof o, { cancelled: false }> => !o.cancelled,
-              )
-              .map((o) => o.response);
-            if (responses.length > 0) {
-              this.voice.sendToolResponses(responses);
+            for (const o of outcomes) {
+              if (!o.cancelled && !this.cancelledToolIds.has(o.response.id)) {
+                this.pendingToolResponses.push(o.response);
+              }
             }
-          },
-        );
+          } finally {
+            this.inFlightToolBatches = Math.max(0, this.inFlightToolBatches - 1);
+            if (
+              !this.disposed &&
+              this.inFlightToolBatches === 0 &&
+              this.pendingToolResponses.length > 0
+            ) {
+              const batch = this.pendingToolResponses;
+              this.pendingToolResponses = [];
+              this.voice.sendToolResponses(batch);
+            }
+          }
+        })();
         break;
       case 'error':
         this.sendVoiceEvent({
@@ -292,6 +314,9 @@ export class Session {
     if (this.disposed) return;
     this.disposed = true;
     this.actions.cancelAll();
+    this.inFlightToolBatches = 0;
+    this.pendingToolResponses = [];
+    this.cancelledToolIds.clear();
 
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);

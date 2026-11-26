@@ -25,6 +25,16 @@ let lastSlots = {};
 const toolElements = new Map();
 const activeTranscriptBubbles = { user: null, assistant: null };
 
+const SpeechRecognitionCtor =
+  window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let speechRecognition = null;
+let browserSttActive = false;
+let browserSttShouldRun = false;
+let browserSttRestartTimer = null;
+const browserResultBubbles = new Map();
+const pendingTypedTexts = [];
+let lastAssistantText = '';
+
 let captureCtx = null;
 let micStream = null;
 let micSource = null;
@@ -126,9 +136,11 @@ const audioState = {
     micSource.connect(workletNode);
     workletNode.connect(silentGain);
     silentGain.connect(captureCtx.destination);
+    startBrowserStt();
   },
 
   async stopMic() {
+    stopBrowserStt();
     if (workletNode) {
       workletNode.port.onmessage = null;
       workletNode.disconnect();
@@ -161,6 +173,9 @@ const audioState = {
     workletNode?.port.postMessage({ type: 'mute', muted: isMuted });
     if (isMuted) {
       micLevelBar.style.width = '0%';
+      stopBrowserStt({ preserveIntent: true });
+    } else if (browserSttShouldRun || sessionState === 'active') {
+      startBrowserStt();
     }
     return isMuted;
   },
@@ -200,6 +215,9 @@ function resetInspector() {
   transcriptLog.innerHTML = '';
   activeTranscriptBubbles.user = null;
   activeTranscriptBubbles.assistant = null;
+  browserResultBubbles.clear();
+  pendingTypedTexts.length = 0;
+  lastAssistantText = '';
   ttfaBadge.textContent = '—';
   bargeInBadge.textContent = '0';
   lastSlots = {};
@@ -263,9 +281,179 @@ function renderToolEvent(event) {
   toolLog.scrollTop = toolLog.scrollHeight;
 }
 
+function createTranscriptBubble(role) {
+  const bubble = document.createElement('div');
+  bubble.className = `msg msg-${role}`;
+  const roleEl = document.createElement('div');
+  roleEl.className = 'msg-role';
+  roleEl.textContent = role;
+  const bodyEl = document.createElement('div');
+  bodyEl.className = 'msg-body';
+  bubble.append(roleEl, bodyEl);
+  transcriptLog.appendChild(bubble);
+  return bubble;
+}
+
+function normalizeEchoText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isAssistantEcho(text) {
+  if (activePlaybackSources.size === 0) return false;
+  const spoken = normalizeEchoText(text);
+  if (!spoken) return false;
+  const assistantNorm = normalizeEchoText(lastAssistantText);
+  return assistantNorm !== '' && assistantNorm.includes(spoken);
+}
+
+function renderBrowserUserResult(resultIndex, transcript, isFinal) {
+  let bubble = browserResultBubbles.get(resultIndex);
+  if (!bubble || !bubble.isConnected) {
+    finalizeTranscriptBubble('assistant');
+    finalizeTranscriptBubble('user');
+    bubble = createTranscriptBubble('user');
+    browserResultBubbles.set(resultIndex, bubble);
+    activeTranscriptBubbles.user = bubble;
+  }
+
+  bubble.querySelector('.msg-body').textContent = transcript;
+
+  if (isFinal) {
+    browserResultBubbles.delete(resultIndex);
+    if (activeTranscriptBubbles.user === bubble) {
+      finalizeTranscriptBubble('user');
+    } else {
+      const prev = bubble.previousElementSibling;
+      const bodyText = bubble.querySelector('.msg-body')?.textContent?.trim() ?? '';
+      const prevText = prev?.querySelector('.msg-body')?.textContent?.trim() ?? '';
+      if (!bodyText || (prev?.classList.contains('msg-user') && prevText === bodyText)) {
+        bubble.remove();
+      }
+    }
+  }
+
+  transcriptLog.scrollTop = transcriptLog.scrollHeight;
+}
+
+function stopBrowserStt({ preserveIntent = false } = {}) {
+  if (!preserveIntent) {
+    browserSttShouldRun = false;
+  }
+  browserSttActive = false;
+  if (browserSttRestartTimer) {
+    clearTimeout(browserSttRestartTimer);
+    browserSttRestartTimer = null;
+  }
+  browserResultBubbles.clear();
+  if (speechRecognition) {
+    const rec = speechRecognition;
+    speechRecognition = null;
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.abort();
+    } catch {
+      // ignore abort errors
+    }
+  }
+}
+
+function startBrowserStt() {
+  if (!SpeechRecognitionCtor) return;
+  stopBrowserStt();
+  browserSttShouldRun = true;
+
+  const rec = new SpeechRecognitionCtor();
+  rec.lang = 'en-US';
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+
+  rec.onstart = () => {
+    if (speechRecognition !== rec) return;
+    browserSttActive = true;
+    browserResultBubbles.clear();
+  };
+
+  rec.onresult = (ev) => {
+    if (speechRecognition !== rec || isMuted) return;
+    for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+      const res = ev.results[i];
+      const text = (res?.[0]?.transcript ?? '').trim();
+      if (!text || isAssistantEcho(text)) continue;
+      renderBrowserUserResult(i, text, Boolean(res.isFinal));
+    }
+  };
+
+  rec.onerror = (ev) => {
+    if (speechRecognition !== rec) return;
+    if (ev.error === 'no-speech' || ev.error === 'aborted') {
+      return;
+    }
+    browserSttShouldRun = false;
+    browserSttActive = false;
+    browserResultBubbles.clear();
+  };
+
+  rec.onend = () => {
+    if (speechRecognition !== rec) return;
+    browserResultBubbles.clear();
+    if (
+      browserSttShouldRun &&
+      !isMuted &&
+      (sessionState === 'active' || sessionState === 'connecting')
+    ) {
+      browserSttRestartTimer = setTimeout(() => {
+        browserSttRestartTimer = null;
+        if (browserSttShouldRun && !isMuted && speechRecognition === rec) {
+          try {
+            rec.start();
+          } catch {
+            browserSttShouldRun = false;
+            browserSttActive = false;
+          }
+        }
+      }, 150);
+    } else {
+      browserSttActive = false;
+    }
+  };
+
+  speechRecognition = rec;
+  try {
+    rec.start();
+  } catch {
+    browserSttShouldRun = false;
+    browserSttActive = false;
+    speechRecognition = null;
+  }
+}
+
+function finalizeTranscriptBubble(role) {
+  const bubble = activeTranscriptBubbles[role];
+  activeTranscriptBubbles[role] = null;
+  if (!bubble || !bubble.isConnected) return;
+  const bodyText = bubble.querySelector('.msg-body')?.textContent?.trim() ?? '';
+  if (!bodyText) {
+    bubble.remove();
+    return;
+  }
+  const prev = bubble.previousElementSibling;
+  const prevText = prev?.querySelector('.msg-body')?.textContent?.trim() ?? '';
+  if (prev?.classList.contains(`msg-${role}`) && prevText === bodyText) {
+    bubble.remove();
+  }
+}
+
 function appendTranscript(role, text, isFinal) {
   const otherRole = role === 'user' ? 'assistant' : 'user';
-  activeTranscriptBubbles[otherRole] = null;
+  finalizeTranscriptBubble(otherRole);
 
   let bubble = activeTranscriptBubbles[role];
   if (bubble && bubble !== transcriptLog.lastElementChild) {
@@ -275,7 +463,7 @@ function appendTranscript(role, text, isFinal) {
 
   if (!text) {
     if (isFinal) {
-      activeTranscriptBubbles[role] = null;
+      finalizeTranscriptBubble(role);
     }
     return;
   }
@@ -291,15 +479,7 @@ function appendTranscript(role, text, isFinal) {
       return;
     }
 
-    bubble = document.createElement('div');
-    bubble.className = `msg msg-${role}`;
-    const roleEl = document.createElement('div');
-    roleEl.className = 'msg-role';
-    roleEl.textContent = role;
-    const bodyEl = document.createElement('div');
-    bodyEl.className = 'msg-body';
-    bubble.append(roleEl, bodyEl);
-    transcriptLog.appendChild(bubble);
+    bubble = createTranscriptBubble(role);
     activeTranscriptBubbles[role] = bubble;
   }
 
@@ -307,8 +487,11 @@ function appendTranscript(role, text, isFinal) {
   if (!(isFinal && text.trim() && body.textContent.trim() === text.trim())) {
     body.textContent += text;
   }
+  if (role === 'assistant') {
+    lastAssistantText = body.textContent.trim();
+  }
   if (isFinal) {
-    activeTranscriptBubbles[role] = null;
+    finalizeTranscriptBubble(role);
   }
   transcriptLog.scrollTop = transcriptLog.scrollHeight;
 }
@@ -322,19 +505,28 @@ function handleVoiceJson(msg) {
       updateSlots(msg.formState);
       break;
     case 'tool_event':
-      activeTranscriptBubbles.user = null;
+      finalizeTranscriptBubble('user');
       renderToolEvent(msg);
       break;
     case 'transcript':
-      appendTranscript(msg.role, msg.text, msg.isFinal);
+      if (msg.role === 'user' && browserSttActive) {
+        const trimmed = (msg.text || '').trim();
+        const matchIdx = trimmed ? pendingTypedTexts.indexOf(trimmed) : -1;
+        if (msg.isFinal && matchIdx !== -1) {
+          pendingTypedTexts.splice(matchIdx, 1);
+          appendTranscript(msg.role, msg.text, msg.isFinal);
+        }
+      } else {
+        appendTranscript(msg.role, msg.text, msg.isFinal);
+      }
       break;
     case 'latency':
       ttfaBadge.textContent = msg.ttfaMs > 0 ? `${msg.ttfaMs}ms` : ttfaBadge.textContent;
       bargeInBadge.textContent = String(msg.bargeInCount ?? 0);
       break;
     case 'interrupt':
-      activeTranscriptBubbles.user = null;
-      activeTranscriptBubbles.assistant = null;
+      finalizeTranscriptBubble('user');
+      finalizeTranscriptBubble('assistant');
       audioState.clearPlayback();
       break;
     case 'url_update':
@@ -477,5 +669,9 @@ textForm.addEventListener('submit', async (ev) => {
     }
   }
 
+  pendingTypedTexts.push(text);
+  if (pendingTypedTexts.length > 20) {
+    pendingTypedTexts.shift();
+  }
   voiceWs.send(JSON.stringify({ type: 'text_input', text }));
 });

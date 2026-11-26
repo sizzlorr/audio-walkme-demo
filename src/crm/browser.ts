@@ -502,7 +502,17 @@ export class PlaywrightCrmController implements CrmController {
 
     const inputs = page.locator(SELECTORS.emailInputs);
     const count = await inputs.count();
-    const firstVal = count > 0 ? (await inputs.first().inputValue()).trim() : '';
+    const existingValues: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      existingValues.push((await inputs.nth(i).inputValue()).trim());
+    }
+    const normalizedTarget = email.trim().toLowerCase();
+    if (existingValues.some((val) => val.toLowerCase() === normalizedTarget)) {
+      const formState = await this.readFormState();
+      const emails = [formState.email, ...formState.additionalEmails].filter(Boolean);
+      return { status: 'added', email, emails, formState };
+    }
+    const firstVal = existingValues[0] ?? '';
 
     if (count === 0 || firstVal === '') {
       const target = inputs.first();

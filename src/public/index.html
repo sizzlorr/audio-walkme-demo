@@ -8,6 +8,19 @@
   </head>
   <body>
     <div class="app-shell">
+      <main class="viewport">
+        <header class="url-bar">
+          <span id="liveDot" class="live-dot"></span>
+          <span id="crmUrlText" class="url-text">https://demo.us.espocrm.com/</span>
+        </header>
+        <div class="canvas-stage">
+          <canvas id="crmCanvas" width="1280" height="800"></canvas>
+          <div id="canvasOverlay" class="canvas-overlay">
+            Click <strong>Start Voice Session</strong> or send a text command to launch EspoCRM.
+          </div>
+        </div>
+      </main>
+
       <aside class="sidebar">
         <header class="sidebar-header">
           <div>
@@ -94,19 +107,6 @@
           <div id="transcriptLog" class="transcript-log"></div>
         </section>
       </aside>
-
-      <main class="viewport">
-        <header class="url-bar">
-          <span id="liveDot" class="live-dot"></span>
-          <span id="crmUrlText" class="url-text">https://demo.us.espocrm.com/</span>
-        </header>
-        <div class="canvas-stage">
-          <canvas id="crmCanvas" width="1280" height="800"></canvas>
-          <div id="canvasOverlay" class="canvas-overlay">
-            Click <strong>Start Voice Session</strong> or send a text command to launch EspoCRM.
-          </div>
-        </div>
-      </main>
     </div>
 
     <script type="module" src="app.js"></script>
