@@ -52,3 +52,23 @@
 ### Step 12 — README & Final Acceptance Verification
 * **Scope:** Write `README.md` (setup, architecture overview, security & public-demo PII warning, 60-second evaluator test script).
 * **Verify:** Run `npx tsc --noEmit && npm run build && npm test && npm run smoke` and verify all 4 acceptance criteria from [`docs/SPEC.md`](SPEC.md).
+
+---
+
+## Feature Extension: Animated Cursor + Click Ripple
+
+### Step 13.1 — Pure Cursor Overlay Config & Coordinate Helper
+* **Scope:** Create `src/crm/cursor.ts` (CSS constants, SVG path, `computeClickPoint` clamping) and unit tests in `tests/cursor.test.ts`.
+* **Verify:** Run `npm run typecheck` and `tsx --test tests/cursor.test.ts`.
+
+### Step 13.2 — Integrate Cursor Glide & Click Ripple in `PlaywrightCrmController`
+* **Scope:** Update `src/crm/browser.ts` (`animateCursorToSelector` using structured `page.evaluate` arguments and `createElementNS`, with zero inner named functions) across field updates, Save, Cancel, Edit, and Stream actions.
+* **Verify:** Run `npm run typecheck && npm run build` and `npm test`.
+
+### Step 13.3 — Live Smoke Verification Against EspoCRM
+* **Scope:** Run `npm run smoke` against `https://demo.us.espocrm.com/` to confirm the animated cursor and click ripple work smoothly end-to-end without intercepting clicks.
+* **Verify:** Run `npm run smoke`.
+
+### Step 13.4 — Documentation & Spec Sync
+* **Scope:** Update `docs/SPEC.md` (Section 3 tree & Section 5.1 overlay behavior) and finalize `docs/IMPLEMENTATION_LOG.md` and `docs/DEVELOPER_LOG.md`.
+* **Verify:** Re-read updated docs and check `git status --short`.

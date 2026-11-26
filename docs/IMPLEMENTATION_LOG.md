@@ -229,6 +229,59 @@ Chronological record of completed steps from [`IMPLEMENTATION_PLAN.md`](IMPLEMEN
 
 ---
 
+## Step 13.1 — Pure Cursor Overlay Config & Coordinate Helper (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`docs/IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — Added Steps 13.1–13.4 for the Animated Cursor + Click Ripple feature.
+  - [`../src/crm/cursor.ts`](../src/crm/cursor.ts) — Defined cursor/ripple CSS overlay constants, SVG pointer path, timing constants (`CURSOR_GLIDE_MS`, `CURSOR_CLICK_SETTLE_MS`), and pure `computeClickPoint()` viewport clamping helper.
+  - [`../tests/cursor.test.ts`](../tests/cursor.test.ts) — Added 4 unit tests verifying center calculation, edge clamping, zero-rect fallback, and `pointer-events: none` rules.
+- **Verification:**
+  - `npm run typecheck`: exited 0.
+  - `tsx --test tests/cursor.test.ts`: 4/4 tests passed.
+
+---
+
+## Step 13.2 — Integrate Cursor Glide & Click Ripple in `PlaywrightCrmController` (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/crm/browser.ts`](../src/crm/browser.ts) — Replaced `highlightSelectors` with `animateCursorToSelector` injecting `#cw-agent-cursor` via `document.createElementNS`, smoothly gliding (`170ms`) to `computeClickPoint(rect, viewport)` before spawning a `.cw-click-ripple` + scale click pulse (`60ms` settle), wired across field updates, Save, Cancel, Edit, and Stream controls with `AbortSignal` checks between fields.
+- **Verification:**
+  - `npm run typecheck` + `npm run build`: exited 0.
+  - `npm test`: **32/32 tests passed** (12 suites, 0 failures).
+
+---
+
+## Step 13.3 — Live Smoke Verification Against EspoCRM (2026-11-26)
+- **Status:** Done
+- **Files Changed:** None (live verification run).
+- **What Was Done:**
+  - Verified the animated cursor + click ripple flow end-to-end against `https://demo.us.espocrm.com/` across cancel, 5-field fill, save, and Stream tab + post.
+- **Verification:**
+  - `npm run smoke`: exited `0` (`"cancelledCleanly": true`, saved `#Contact/view/49e4a441bbb6f9b95`, `"streamPosted": true`, `284` CDP screencast frames).
+
+---
+
+## Step 13.4 — Documentation & Spec Sync (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`docs/SPEC.md`](SPEC.md) — Documented `src/crm/cursor.ts` and the animated cursor + click ripple behavior in Section 3 and Section 5.1.
+  - [`docs/IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) & [`docs/DEVELOPER_LOG.md`](DEVELOPER_LOG.md) — Recorded Steps 13.3–13.4.
+- **Verification:**
+  - Re-read updated docs and verified `git status --short`.
+
+---
+
+## UX Tuning — Slower Cursor Glide & Delayed Text Fill (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/crm/cursor.ts`](../src/crm/cursor.ts) — Increased `CURSOR_GLIDE_MS` from `170ms` to `420ms` (`420ms` ripple) and `CURSOR_CLICK_SETTLE_MS` from `60ms` to `220ms`.
+  - [`../src/crm/browser.ts`](../src/crm/browser.ts) — Switched scroll to `behavior: 'instant'` before reading rect, flushed initial cursor layout (`void cur.offsetWidth`), and deferred applying the blue highlight until arrival/click so the visual sequence is cleanly: glide → click ripple + highlight → text appears.
+  - [`docs/SPEC.md`](SPEC.md) — Updated Section 5.1 timing values.
+- **Verification:**
+  - `npm run typecheck`, `npm run build`, and `npm test` (`32/32` tests passed).
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 - **Status:** Done | Blocked

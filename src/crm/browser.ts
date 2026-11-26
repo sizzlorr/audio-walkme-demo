@@ -14,6 +14,18 @@ import {
 } from '../types.js';
 import { isAllowedEspoUrl } from '../utils/validation.js';
 import {
+  CURSOR_CLICKING_CLASS,
+  CURSOR_CLICK_SETTLE_MS,
+  CURSOR_GLIDE_MS,
+  CURSOR_ID,
+  CURSOR_OVERLAY_CSS,
+  CURSOR_STYLE_ID,
+  CURSOR_SVG_PATH_D,
+  CURSOR_VISIBLE_CLASS,
+  RIPPLE_CLASS,
+  computeClickPoint,
+} from './cursor.js';
+import {
   EDIT_CONTACT_URL_RE,
   ESPO_BASE_URL,
   ESPO_CREATE_CONTACT_URL,
@@ -23,7 +35,6 @@ import {
 
 const HIGHLIGHT_CLASS = 'cw-active-highlight';
 const HIGHLIGHT_STYLE_ID = 'cw-highlight-style';
-const HIGHLIGHT_PRE_FILL_MS = 130;
 const HIGHLIGHT_CLEAR_MS = 900;
 
 let sharedBrowserPromise: Promise<Browser> | null = null;
@@ -204,7 +215,7 @@ export class PlaywrightCrmController implements CrmController {
     if (SAVED_CONTACT_URL_RE.test(url)) {
       const editBtn = page.locator(SELECTORS.editButton).first();
       if (await editBtn.isVisible().catch(() => false)) {
-        await this.highlightSelectors([SELECTORS.editButton]);
+        await this.animateCursorToSelector(SELECTORS.editButton);
         await editBtn.click();
         await page
           .locator(SELECTORS.fields.firstName)
@@ -218,57 +229,165 @@ export class PlaywrightCrmController implements CrmController {
     return 'Contact/create';
   }
 
-  private async highlightSelectors(selectors: string[]): Promise<void> {
+  private async animateCursorToSelector(selector: string, withHighlight = true): Promise<void> {
     const page = await this.ensurePage();
-    if (selectors.length === 0) return;
 
     if (this.highlightTimer) {
       clearTimeout(this.highlightTimer);
       this.highlightTimer = null;
     }
 
-    await page
+    const geometry = await page
       .evaluate(
-        ({ sels, className, styleId }) => {
-          if (!document.getElementById(styleId)) {
-            const style = document.createElement('style');
-            style.id = styleId;
-            style.textContent = `.${className} { outline: 3px solid #3b82f6 !important; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75) !important; transition: outline 0.2s ease, box-shadow 0.2s ease !important; }`;
-            document.head.appendChild(style);
+        ({
+          sel,
+          highlightClass,
+          highlightStyleId,
+          cursorId,
+          cursorStyleId,
+          cursorCss,
+          pathD,
+        }) => {
+          if (!document.getElementById(highlightStyleId)) {
+            const hlStyle = document.createElement('style');
+            hlStyle.id = highlightStyleId;
+            hlStyle.textContent = `.${highlightClass} { outline: 3px solid #3b82f6 !important; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75) !important; transition: outline 0.2s ease, box-shadow 0.2s ease !important; }`;
+            document.head.appendChild(hlStyle);
           }
 
-          for (const prev of document.querySelectorAll(`.${className}`)) {
-            prev.classList.remove(className);
+          if (!document.getElementById(cursorStyleId)) {
+            const curStyle = document.createElement('style');
+            curStyle.id = cursorStyleId;
+            curStyle.textContent = cursorCss;
+            document.head.appendChild(curStyle);
           }
 
-          let scrolled = false;
-          for (const sel of sels) {
-            const el = document.querySelector(sel);
-            if (!el) continue;
-            if (!scrolled) {
-              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              scrolled = true;
-            }
-            el.classList.add(className);
+          if (!document.getElementById(cursorId)) {
+            const cur = document.createElement('div');
+            cur.id = cursorId;
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', pathD);
+            path.setAttribute('fill', '#2563eb');
+            path.setAttribute('stroke', '#ffffff');
+            path.setAttribute('stroke-width', '1.8');
+            path.setAttribute('stroke-linejoin', 'round');
+            svg.appendChild(path);
+            cur.appendChild(svg);
+            document.body.appendChild(cur);
+            void cur.offsetWidth;
           }
+
+          for (const prev of document.querySelectorAll(`.${highlightClass}`)) {
+            prev.classList.remove(highlightClass);
+          }
+
+          const el = document.querySelector(sel);
+          if (!el) return null;
+
+          el.scrollIntoView({ behavior: 'instant', block: 'center' });
+
+          const rect = el.getBoundingClientRect();
+          return {
+            rect: {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            },
+            viewport: {
+              width: window.innerWidth,
+              height: window.innerHeight,
+            },
+          };
         },
-        { sels: selectors, className: HIGHLIGHT_CLASS, styleId: HIGHLIGHT_STYLE_ID },
+        {
+          sel: selector,
+          highlightClass: HIGHLIGHT_CLASS,
+          highlightStyleId: HIGHLIGHT_STYLE_ID,
+          cursorId: CURSOR_ID,
+          cursorStyleId: CURSOR_STYLE_ID,
+          cursorCss: CURSOR_OVERLAY_CSS,
+          pathD: CURSOR_SVG_PATH_D,
+        },
       )
-      .catch(() => undefined);
+      .catch(() => null);
 
-    await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_PRE_FILL_MS));
+    if (geometry) {
+      const point = computeClickPoint(geometry.rect, geometry.viewport);
 
-    this.highlightTimer = setTimeout(() => {
-      this.highlightTimer = null;
-      if (this.disposed || !this.page || this.page.isClosed()) return;
-      void this.page
-        .evaluate((className) => {
-          for (const el of document.querySelectorAll(`.${className}`)) {
-            el.classList.remove(className);
-          }
-        }, HIGHLIGHT_CLASS)
+      await page
+        .evaluate(
+          ({ cursorId, visibleClass, x, y }) => {
+            const cur = document.getElementById(cursorId);
+            if (!cur) return;
+            cur.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+            cur.classList.add(visibleClass);
+          },
+          {
+            cursorId: CURSOR_ID,
+            visibleClass: CURSOR_VISIBLE_CLASS,
+            x: point.x,
+            y: point.y,
+          },
+        )
         .catch(() => undefined);
-    }, HIGHLIGHT_CLEAR_MS);
+
+      await new Promise((resolve) => setTimeout(resolve, CURSOR_GLIDE_MS + 30));
+
+      await page
+        .evaluate(
+          ({ sel, highlightClass, highlight, cursorId, clickingClass, rippleClass, x, y }) => {
+            const cur = document.getElementById(cursorId);
+            if (cur) {
+              cur.classList.add(clickingClass);
+              setTimeout(() => cur.classList.remove(clickingClass), 160);
+            }
+
+            if (highlight) {
+              const target = document.querySelector(sel);
+              if (target) {
+                target.classList.add(highlightClass);
+              }
+            }
+
+            const ripple = document.createElement('div');
+            ripple.className = rippleClass;
+            ripple.style.left = `${x}px`;
+            ripple.style.top = `${y}px`;
+            document.body.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 440);
+          },
+          {
+            sel: selector,
+            highlightClass: HIGHLIGHT_CLASS,
+            highlight: withHighlight,
+            cursorId: CURSOR_ID,
+            clickingClass: CURSOR_CLICKING_CLASS,
+            rippleClass: RIPPLE_CLASS,
+            x: point.x,
+            y: point.y,
+          },
+        )
+        .catch(() => undefined);
+
+      await new Promise((resolve) => setTimeout(resolve, CURSOR_CLICK_SETTLE_MS));
+    }
+
+    if (withHighlight) {
+      this.highlightTimer = setTimeout(() => {
+        this.highlightTimer = null;
+        if (this.disposed || !this.page || this.page.isClosed()) return;
+        void this.page
+          .evaluate((className) => {
+            for (const el of document.querySelectorAll(`.${className}`)) {
+              el.classList.remove(className);
+            }
+          }, HIGHLIGHT_CLASS)
+          .catch(() => undefined);
+      }, HIGHLIGHT_CLEAR_MS);
+    }
   }
 
   async updateFields(
@@ -284,8 +403,6 @@ export class PlaywrightCrmController implements CrmController {
 
     const keysToUpdate = CONTACT_FIELD_KEYS.filter((key) => updates[key] !== undefined);
     if (keysToUpdate.length > 0) {
-      await this.highlightSelectors(keysToUpdate.map((key) => SELECTORS.fields[key]));
-
       for (const key of keysToUpdate) {
         if (signal?.aborted) {
           throw new DOMException('Field update cancelled', 'AbortError');
@@ -293,6 +410,10 @@ export class PlaywrightCrmController implements CrmController {
         const value = updates[key] ?? '';
         const locator = page.locator(SELECTORS.fields[key]).first();
         await locator.waitFor({ state: 'visible', timeout: 10000 });
+        await this.animateCursorToSelector(SELECTORS.fields[key]);
+        if (signal?.aborted) {
+          throw new DOMException('Field update cancelled', 'AbortError');
+        }
         await locator.fill(value);
         await locator.dispatchEvent('input');
         await locator.dispatchEvent('change');
@@ -379,11 +500,11 @@ export class PlaywrightCrmController implements CrmController {
 
     const modalSave = page.locator(SELECTORS.duplicateModalSave).first();
     if (forceDuplicate && (await modalSave.isVisible().catch(() => false))) {
-      await this.highlightSelectors([SELECTORS.duplicateModalSave]);
+      await this.animateCursorToSelector(SELECTORS.duplicateModalSave);
       await modalSave.click();
     } else {
       await this.dismissModalIfOpen();
-      await this.highlightSelectors([SELECTORS.saveButton]);
+      await this.animateCursorToSelector(SELECTORS.saveButton);
       await page.locator(SELECTORS.saveButton).first().click();
     }
 
@@ -439,7 +560,7 @@ export class PlaywrightCrmController implements CrmController {
 
     const cancelBtn = page.locator(SELECTORS.cancelButton).first();
     if (await cancelBtn.isVisible().catch(() => false)) {
-      await this.highlightSelectors([SELECTORS.cancelButton]);
+      await this.animateCursorToSelector(SELECTORS.cancelButton);
       await cancelBtn.click();
 
       const confirmBtn = page.locator(SELECTORS.modalConfirm).first();
@@ -448,6 +569,7 @@ export class PlaywrightCrmController implements CrmController {
         .then(() => true)
         .catch(() => false);
       if (confirmedModal) {
+        await this.animateCursorToSelector(SELECTORS.modalConfirm);
         await confirmBtn.click();
       }
 
@@ -484,19 +606,19 @@ export class PlaywrightCrmController implements CrmController {
 
     const noteInput = page.locator(SELECTORS.streamNoteInput).first();
     if (!(await noteInput.isVisible().catch(() => false))) {
-      await this.highlightSelectors([SELECTORS.streamTabButton]);
+      await this.animateCursorToSelector(SELECTORS.streamTabButton);
       await page.locator(SELECTORS.streamTabButton).first().click();
     }
 
     await noteInput.waitFor({ state: 'visible', timeout: 15000 });
-    await this.highlightSelectors([SELECTORS.streamNoteInput]);
+    await this.animateCursorToSelector(SELECTORS.streamNoteInput);
     await noteInput.click();
     await noteInput.fill(note);
     await noteInput.dispatchEvent('input');
 
     const postBtn = page.locator(SELECTORS.streamPostButton).first();
     await postBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await this.highlightSelectors([SELECTORS.streamPostButton]);
+    await this.animateCursorToSelector(SELECTORS.streamPostButton);
     await postBtn.click();
 
     await page.waitForFunction(

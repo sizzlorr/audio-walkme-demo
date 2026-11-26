@@ -63,10 +63,11 @@ contacts-walker-ai/
 └── src/
     ├── server.ts                # Express HTTP + WS bridge (/ws/voice, /ws/screen), session lifecycle & static serving
     ├── crm/
-    │   ├── browser.ts           # Playwright lifecycle, idempotent login, CDP screencast+ACK, CSS highlight helper
+    │   ├── browser.ts           # Playwright lifecycle, idempotent login, CDP screencast+ACK, cursor/highlight helper
+    │   ├── cursor.ts            # Virtual cursor SVG overlay CSS, timing constants & clamped click-point math
     │   ├── selectors.ts         # Verified EspoCRM Backbone.js SPA selectors + fallback chains
     │   ├── normalizer.ts        # Idempotent email, spelled-letter, and phone normalizer
-    │   └── actions.ts           # Serialized CRM action queue: navigate, update, save, add_stream_note
+    │   └── actions.ts           # Serialized CRM action queue: navigate, update, save, cancel, add_stream_note
     ├── voice/
     │   ├── gemini-live.ts       # Gemini Live session, transcriptions, barge-in & toolCallCancellation routing
     │   └── prompt.ts            # System instructions (Rules 1-6) & JSON tool declarations
@@ -113,9 +114,9 @@ EspoCRM is a **Backbone.js Single-Page Application (SPA)**. Never rely on `page.
 
 ## 5. UX Polish, Normalizer & Observability Features
 
-1. **Visual Active-Field Highlighting (`highlightElement(page, selectors)`):**
-   * Before filling or clicking, evaluate a script in the page context (passing selectors/class names as arguments—never interpolating untrusted text into JS/CSS strings) that scrolls the element smoothly into view and applies a managed CSS class (e.g., `outline: 3px solid #3b82f6; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75); transition: all 0.2s ease;`).
-   * Clear any previous highlight class before applying the next, or highlight all targeted fields in a batch concurrently with a reduced pre-fill pause (`120–150ms` per batch rather than `350ms` sequential sleeps per field) so multi-field fills stay snappy while still appearing on the CDP `<canvas>`. Remove the highlight class cleanly after `900ms`.
+1. **Animated Virtual Cursor, Click Ripple & Active-Field Highlighting (`src/crm/cursor.ts`, `animateCursorToSelector`):**
+   * Inject a non-intercepting (`pointer-events: none`) virtual cursor (`#cw-agent-cursor`, SVG pointer created via `document.createElementNS`) and highlight stylesheet into the EspoCRM page using structured `page.evaluate` arguments (never interpolating untrusted text into JS/CSS strings).
+   * Before filling a field or clicking a button (`Save`, `Cancel`, `Edit`, `Stream` tab, `Post`), scroll the target into view, glide the cursor (`420ms`) to the viewport-clamped element center (`computeClickPoint`), pulse a click scale + expanding `.cw-click-ripple` ring alongside the blue focus highlight class (`outline: 3px solid #3b82f6; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75)`), wait `220ms` so the click and highlight render cleanly before text appears, then execute the fill/click and fade the highlight class after `900ms`.
 
 2. **Idempotent Phonetic, Spelled-Out & Phone Normalizer (`src/crm/normalizer.ts`):**
    * **Idempotency Requirement:** Passing an already-normalized value through the normalizer again must return the exact same string.

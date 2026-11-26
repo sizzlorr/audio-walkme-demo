@@ -149,6 +149,46 @@ Ongoing record of technical concerns, architectural trade-offs, suggestions, and
 
 ---
 
+## Step 13.1 — Pure Cursor Overlay Config & Coordinate Helper (2026-11-26)
+### Concerns / Risks Observed
+- **Preventing Click Interception:** Any injected cursor or ripple overlay must carry `pointer-events: none` and use fixed viewport coordinates (`translate3d`) so Playwright clicks pass straight through to EspoCRM controls.
+### Suggestions / Improvements
+- Keeping `computeClickPoint` pure in `src/crm/cursor.ts` allows unit testing clamping edge cases without launching Chromium, while reusing the exact function inside `PlaywrightCrmController`.
+
+---
+
+## Step 13.2 — Integrate Cursor Glide & Click Ripple in `PlaywrightCrmController` (2026-11-26)
+### Concerns / Risks Observed
+- **Per-Field Glide Latency vs. Barge-In Responsiveness:** Animating cursor glide + ripple per field adds `~230ms` per field (`~1.15s` for 5 fields); checking `signal?.aborted` both before and after `animateCursorToSelector` ensures mid-batch cancellations still abort immediately.
+### Suggestions / Improvements
+- Building the SVG cursor strictly with `document.createElementNS` and structured `page.evaluate` arguments avoids `innerHTML` and keeps zero string-interpolation injection surface.
+
+---
+
+## Step 13.3 — Live Smoke Verification Against EspoCRM (2026-11-26)
+### Concerns / Risks Observed
+- None — `pointer-events: none` and fixed viewport clamping prevented any click interception on EspoCRM buttons or composite `phoneNumber`/`emailAddress` inputs.
+### Suggestions / Improvements
+- Future enhancement: if a user wants faster bulk fills, `CURSOR_GLIDE_MS` and `CURSOR_CLICK_SETTLE_MS` can easily be made configurable via env without changing DOM logic.
+
+---
+
+## Step 13.4 — Documentation & Spec Sync (2026-11-26)
+### Concerns / Risks Observed
+- None.
+### Suggestions / Improvements
+- `docs/SPEC.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/IMPLEMENTATION_LOG.md`, and `docs/DEVELOPER_LOG.md` are fully synced with the live codebase.
+
+---
+
+## UX Tuning — Slower Cursor Glide & Delayed Text Fill (2026-11-26)
+### Concerns / Risks Observed
+- **`scrollIntoView({ behavior: 'smooth' })` Timing Skew:** Smooth scrolling had not settled when `getBoundingClientRect()` ran, and a `60ms` post-click pause caused `.fill()` to appear simultaneously with the click on CDP screencast frames.
+### Suggestions / Improvements
+- Using instant scroll before coordinate measurement, deferring the blue highlight to cursor arrival, and holding `220ms` post-click gives a crisp, readable sequence (`glide 420ms -> click ripple + highlight -> 220ms pause -> text fill`) without blocking real clicks.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 ### Concerns / Risks Observed

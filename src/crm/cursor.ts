@@ -1,0 +1,104 @@
+export const CURSOR_ID = 'cw-agent-cursor';
+export const CURSOR_STYLE_ID = 'cw-cursor-style';
+export const CURSOR_VISIBLE_CLASS = 'cw-cursor-visible';
+export const CURSOR_CLICKING_CLASS = 'cw-cursor-clicking';
+export const RIPPLE_CLASS = 'cw-click-ripple';
+
+export const CURSOR_GLIDE_MS = 420;
+export const CURSOR_CLICK_SETTLE_MS = 220;
+
+export const CURSOR_SVG_PATH_D = 'M4 2 L4 19 L8.6 14.8 L11.8 21.5 L14.2 20.4 L11 13.7 L17 13.7 Z';
+
+export const CURSOR_OVERLAY_CSS = `
+#${CURSOR_ID} {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+  z-index: 2147483647;
+  opacity: 0;
+  transform: translate3d(640px, 400px, 0);
+  transition: transform ${CURSOR_GLIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+  will-change: transform;
+  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.45));
+}
+#${CURSOR_ID}.${CURSOR_VISIBLE_CLASS} {
+  opacity: 1;
+}
+#${CURSOR_ID} svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform-origin: 4px 2px;
+  transition: transform 110ms ease;
+}
+#${CURSOR_ID}.${CURSOR_CLICKING_CLASS} svg {
+  transform: scale(0.84);
+}
+.${RIPPLE_CLASS} {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 9999px;
+  border: 2.5px solid #3b82f6;
+  background: rgba(59, 130, 246, 0.22);
+  pointer-events: none;
+  z-index: 2147483646;
+  animation: cw-click-ripple 420ms ease-out forwards;
+}
+@keyframes cw-click-ripple {
+  0% {
+    transform: scale(0.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+`;
+
+export interface RectBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface ViewportSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes a safe viewport-clamped click target near the center of an element's
+ * bounding box for the virtual cursor overlay.
+ */
+export function computeClickPoint(
+  rect: RectBox,
+  viewport: ViewportSize,
+): { x: number; y: number } {
+  const safeW = Math.max(8, viewport.width);
+  const safeH = Math.max(8, viewport.height);
+
+  if (rect.width <= 0 || rect.height <= 0) {
+    return {
+      x: Math.round(safeW / 2),
+      y: Math.round(safeH / 2),
+    };
+  }
+
+  const centerX = Math.round(rect.left + rect.width / 2);
+  const centerY = Math.round(rect.top + rect.height / 2);
+
+  return {
+    x: Math.max(4, Math.min(safeW - 4, centerX)),
+    y: Math.max(4, Math.min(safeH - 4, centerY)),
+  };
+}
