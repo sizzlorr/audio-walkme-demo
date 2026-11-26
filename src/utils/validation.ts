@@ -5,7 +5,7 @@ import {
   type ContactFieldUpdates,
 } from '../types.js';
 
-export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
+type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const ALLOWED_FIELD_SET = new Set<string>(CONTACT_FIELD_KEYS);
 const MAX_SHORT_FIELD_LEN = 120;
@@ -221,6 +221,12 @@ export function validateClientWsMessage(rawText: string): ValidationResult<Clien
         return { ok: false, error: `"text" exceeds maximum length of ${MAX_LONG_FIELD_LEN}.` };
       }
       return { ok: true, value: { type: 'text_input', text: trimmed } };
+    }
+    case 'set_theme': {
+      if (parsed.theme !== 'loft' && parsed.theme !== 'lego') {
+        return { ok: false, error: '"theme" must be "loft" or "lego".' };
+      }
+      return { ok: true, value: { type: 'set_theme', theme: parsed.theme } };
     }
     default:
       return { ok: false, error: `Unsupported message type: ${parsed.type}` };

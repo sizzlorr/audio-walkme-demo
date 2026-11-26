@@ -10,20 +10,20 @@ import type { ToolResponsePayload, VoiceSession, VoiceSessionEvent } from '../ty
 import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/validation.js';
 import { SYSTEM_INSTRUCTION, TOOL_DECLARATIONS } from './prompt.js';
 
-export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
+const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
 
 export type LiveSdkTransport = Pick<
   SdkLiveSession,
   'sendRealtimeInput' | 'sendClientContent' | 'sendToolResponse' | 'close'
 >;
 
-export type LiveConnectFn = (params: {
+type LiveConnectFn = (params: {
   model: string;
   config: LiveConnectParameters['config'];
   callbacks: LiveCallbacks;
 }) => Promise<LiveSdkTransport>;
 
-export interface GeminiLiveOptions {
+interface GeminiLiveOptions {
   apiKey?: string;
   model?: string;
   connectFn?: LiveConnectFn;

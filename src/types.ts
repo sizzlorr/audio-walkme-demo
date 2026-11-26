@@ -21,19 +21,6 @@ export type CurrentView =
   | 'Contact/view'
   | 'other';
 
-export interface NavigateResult {
-  status: 'ready';
-  currentView: CurrentView;
-  formState: FormState;
-}
-
-export interface UpdateFieldsResult {
-  status: 'updated';
-  currentView: CurrentView;
-  updatedKeys: ContactFieldKey[];
-  formState: FormState;
-}
-
 export type SaveContactResult =
   | {
       status: 'saved';
@@ -83,8 +70,6 @@ export type RemoveEmailResult =
       formState: FormState;
     };
 
-export type ToolStatus = 'running' | 'done' | 'cancelled' | 'error';
-
 export type ServerWsEvent =
   | { type: 'state_update'; formState: FormState }
   | {
@@ -93,7 +78,7 @@ export type ServerWsEvent =
       name: string;
       args: Record<string, unknown>;
       durationMs?: number;
-      status: ToolStatus;
+      status: 'running' | 'done' | 'cancelled' | 'error';
       error?: string;
     }
   | { type: 'transcript'; role: 'user' | 'assistant'; text: string; isFinal: boolean }
@@ -103,10 +88,13 @@ export type ServerWsEvent =
   | { type: 'session_status'; state: 'idle' | 'connecting' | 'active' | 'closed' }
   | { type: 'error'; message: string; recoverable: boolean };
 
+export type UiTheme = 'loft' | 'lego';
+
 export type ClientWsMessage =
   | { type: 'start' }
   | { type: 'stop' }
   | { type: 'text_input'; text: string }
+  | { type: 'set_theme'; theme: UiTheme }
   | { type: 'ping' };
 
 export interface ScreencastFrame {
@@ -137,6 +125,7 @@ export interface CrmController {
   addStreamNote(note: string): Promise<AddStreamNoteResult>;
   readFormState(): Promise<FormState>;
   getCurrentUrl(): string;
+  setTheme?(theme: UiTheme): void;
   dispose(): Promise<void>;
 }
 

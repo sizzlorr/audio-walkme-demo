@@ -1,16 +1,19 @@
-:root {
-  --bg: #0b1120;
-  --panel: #111827;
-  --surface: #1e293b;
-  --border: #334155;
-  --text: #e2e8f0;
-  --muted: #94a3b8;
-  --accent: #3b82f6;
-  --accent-hover: #2563eb;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --danger: #ef4444;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+:root,
+:root[data-theme='loft'] {
+  --bg: #1c1917;
+  --panel: #231f1c;
+  --surface: #2c2723;
+  --surface-elevated: #36302b;
+  --border: #443d36;
+  --text: #f5f0e6;
+  --muted: #a8a29e;
+  --accent: #c2653b;
+  --accent-hover: #d47448;
+  --brass: #d97706;
+  --success: #65a30d;
+  --danger: #dc2626;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
 * {
@@ -23,6 +26,7 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
+  font-family: var(--font-ui);
 }
 
 .app-shell {
@@ -31,15 +35,94 @@ body {
   overflow: hidden;
 }
 
+/* ==========================================================================
+   Default Theme: Industrial Loft (Warm Charcoal, Exposed Concrete & Brass)
+   ========================================================================== */
+
+.viewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(rgba(245, 240, 230, 0.04) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.url-bar {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: #171412;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-family: var(--font-mono);
+}
+
+.live-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #57534e;
+}
+
+.live-dot.active {
+  background: var(--success);
+  box-shadow: 0 0 8px rgba(101, 163, 13, 0.75);
+}
+
+.url-text {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+}
+
+#crmCanvas {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  background: #141210;
+}
+
+.canvas-overlay {
+  position: absolute;
+  max-width: 440px;
+  padding: 16px 22px;
+  border-radius: 8px;
+  background: rgba(35, 31, 28, 0.94);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  text-align: center;
+}
+
 .sidebar {
-  width: 360px;
+  width: 384px;
   flex-shrink: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 14px;
   overflow-y: auto;
 }
 
@@ -47,39 +130,82 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* LEGO brick theme switcher button (floating bottom-left) */
+.lego-switcher {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(44, 39, 35, 0.94);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.lego-switcher:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  background: var(--surface-elevated);
+}
+
+.lego-switcher:active {
+  transform: translateY(1px);
+}
+
+.lego-brick-icon {
+  display: block;
+  flex-shrink: 0;
+  shape-rendering: crispEdges;
 }
 
 .sidebar-header h1 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .subtitle {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .status-pill {
+  flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
-  padding: 3px 8px;
+  letter-spacing: 0.04em;
+  padding: 4px 9px;
   border-radius: 999px;
   background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--border);
 }
 
 .status-active {
-  color: var(--success);
-  border-color: rgba(34, 197, 94, 0.5);
+  color: #bef264;
+  border-color: rgba(101, 163, 13, 0.55);
+  background: rgba(101, 163, 13, 0.14);
 }
 
 .status-connecting {
-  color: var(--warning);
-  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+  border-color: rgba(217, 119, 6, 0.55);
+  background: rgba(217, 119, 6, 0.14);
 }
 
 .status-closed {
@@ -87,12 +213,13 @@ body {
 }
 
 .pii-banner {
-  font-size: 11px;
-  line-height: 1.35;
-  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 7px 10px;
   border-radius: 6px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  border-left: 3px solid var(--brass);
   color: #fde68a;
 }
 
@@ -101,11 +228,11 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px;
+  padding: 8px 10px;
   border-radius: 6px;
-  font-size: 12px;
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.45);
+  font-size: 13px;
+  background: rgba(220, 38, 38, 0.14);
+  border: 1px solid rgba(220, 38, 38, 0.45);
   color: #fecaca;
 }
 
@@ -116,8 +243,8 @@ body {
 .controls-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 9px;
+  padding: 11px;
   border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -128,15 +255,20 @@ body {
   gap: 8px;
 }
 
+.button-row #sessionBtn {
+  flex: 1;
+}
+
 .btn {
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 7px 10px;
-  font-size: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   color: var(--text);
-  background: #1f2937;
+  background: var(--surface-elevated);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .btn:disabled {
@@ -145,27 +277,33 @@ body {
 }
 
 .btn-primary {
-  flex: 1;
   background: var(--accent);
   border-color: var(--accent);
+  color: #fffaf5;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn-danger {
   background: var(--danger);
   border-color: var(--danger);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #ef4444;
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #334155;
+  background: #443d36;
 }
 
 .btn-sm {
-  padding: 4px 8px;
-  font-size: 11px;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
 .meter-row {
@@ -175,23 +313,24 @@ body {
 }
 
 .meter-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  width: 24px;
+  width: 28px;
 }
 
 .meter-track {
   flex: 1;
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
-  background: #0f172a;
+  background: #171412;
+  border: 1px solid var(--border);
   overflow: hidden;
 }
 
 .meter-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #22c55e, #3b82f6);
+  background: linear-gradient(90deg, var(--success), var(--accent));
   transition: width 60ms linear;
 }
 
@@ -203,12 +342,17 @@ body {
 .text-fallback-form input {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #0f172a;
+  background: #171412;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
+}
+
+.text-fallback-form input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .inspector-section {
@@ -228,7 +372,7 @@ body {
   margin: 0;
   font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -238,8 +382,8 @@ body {
 }
 
 .metric-badge {
-  font-size: 11px;
-  padding: 2px 6px;
+  font-size: 12px;
+  padding: 2px 7px;
   border-radius: 4px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -260,7 +404,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -269,7 +413,7 @@ body {
 
 .slot-pill.changed {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45);
+  box-shadow: 0 0 0 1px rgba(194, 101, 59, 0.5);
 }
 
 .slot-wide {
@@ -277,13 +421,14 @@ body {
 }
 
 .slot-key {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .slot-val {
-  font-size: 12px;
+  font-size: 13px;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -305,44 +450,50 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.tool-time {
+  color: var(--muted);
 }
 
 .tool-status {
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 4px;
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
 }
 
 .tool-status-running {
-  background: rgba(59, 130, 246, 0.2);
-  color: #93c5fd;
+  background: rgba(194, 101, 59, 0.22);
+  color: #fdba74;
 }
 
 .tool-status-done {
-  background: rgba(34, 197, 94, 0.2);
-  color: #86efac;
+  background: rgba(101, 163, 13, 0.22);
+  color: #bef264;
 }
 
 .tool-status-cancelled {
-  background: rgba(245, 158, 11, 0.2);
+  background: rgba(217, 119, 6, 0.22);
   color: #fcd34d;
 }
 
 .tool-status-error {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(220, 38, 38, 0.22);
   color: #fca5a5;
 }
 
 .transcript-section {
   flex: 1;
-  min-height: 120px;
+  min-height: 140px;
 }
 
 .transcript-log {
@@ -350,22 +501,23 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 7px;
+  padding: 9px;
   border-radius: 6px;
-  background: #0f172a;
+  background: #171412;
   border: 1px solid var(--border);
 }
 
 .msg {
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 6px 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 7px 10px;
   border-radius: 6px;
+  color: var(--text);
 }
 
 .msg-user {
-  background: rgba(59, 130, 246, 0.16);
+  background: rgba(194, 101, 59, 0.16);
   border-left: 3px solid var(--accent);
 }
 
@@ -377,75 +529,438 @@ body {
 .msg-role {
   font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
 }
 
-.viewport {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: #020617;
-}
-
-.url-bar {
-  height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.live-dot {
+::-webkit-scrollbar {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
 }
 
-.live-dot.active {
-  background: var(--success);
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+::-webkit-scrollbar-track {
+  background: #171412;
 }
 
-.url-text {
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+::-webkit-scrollbar-thumb {
+  background: #443d36;
+  border-radius: 4px;
 }
 
-.canvas-stage {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+/* ==========================================================================
+   Unlockable Theme: Classic LEGO + Pixel-Art (Toggled via LEGO Brick Button)
+   ========================================================================== */
+
+:root[data-theme='lego'] {
+  --lego-red: #d01012;
+  --lego-red-dark: #8e0b0c;
+  --lego-yellow: #ffd500;
+  --lego-yellow-dark: #c79e00;
+  --lego-blue: #0055bf;
+  --lego-green: #237841;
+  --lego-ink: #1a1a1a;
+  --baseplate: #dce3ec;
+  --panel: #f5f2e6;
+  --surface: #ffffff;
+  --border: #1a1a1a;
+  --text: #1a1a1a;
+  --muted: #475569;
+  --font-pixel: 'Press Start 2P', 'Silkscreen', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-ui: 'Silkscreen', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+:root[data-theme='lego'] * {
+  border-radius: 0;
+}
+
+:root[data-theme='lego'] body {
+  background: var(--baseplate);
+  font-family: var(--font-mono);
+}
+
+:root[data-theme='lego'] .viewport {
+  background-color: var(--baseplate);
+  background-image:
+    radial-gradient(circle at 12px 12px, rgba(255, 255, 255, 0.72) 4px, transparent 4.5px),
+    radial-gradient(circle at 13px 13px, rgba(26, 26, 26, 0.16) 4.5px, transparent 5px);
+  background-size: 24px 24px;
+}
+
+:root[data-theme='lego'] .url-bar {
+  background-color: var(--lego-red);
+  background-image:
+    radial-gradient(circle at 10px 10px, rgba(255, 255, 255, 0.18) 3px, transparent 3.5px),
+    radial-gradient(circle at 11px 11px, rgba(0, 0, 0, 0.16) 3.5px, transparent 4px);
+  background-size: 20px 20px;
+  border-bottom: 4px solid var(--lego-ink);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 var(--lego-red-dark);
+}
+
+:root[data-theme='lego'] .live-dot {
+  width: 12px;
+  height: 12px;
+  background: #cbd5e1;
+  border: 2px solid var(--lego-ink);
+}
+
+:root[data-theme='lego'] .live-dot.active {
+  background: var(--lego-yellow);
+  box-shadow: 0 0 0 2px var(--lego-ink), 2px 2px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .url-text {
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 1px 1px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] #crmCanvas {
+  border: 4px solid var(--lego-ink);
+  box-shadow: 6px 6px 0 rgba(26, 26, 26, 0.3);
+  background: #ffffff;
+}
+
+:root[data-theme='lego'] .canvas-overlay {
+  background: var(--lego-yellow);
+  border: 3px solid var(--lego-ink);
+  box-shadow: 4px 4px 0 var(--lego-ink), inset 0 3px 0 rgba(255, 255, 255, 0.45);
+  font-family: var(--font-ui);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .sidebar {
+  width: 396px;
+  background: var(--panel);
+  border-left: 4px solid var(--lego-ink);
   padding: 12px;
-  overflow: hidden;
 }
 
-#crmCanvas {
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: #0f172a;
+:root[data-theme='lego'] .sidebar-header {
+  padding: 10px;
+  background-color: var(--lego-yellow);
+  background-image:
+    radial-gradient(circle at 10px 10px, rgba(255, 255, 255, 0.35) 3px, transparent 3.5px),
+    radial-gradient(circle at 11px 11px, rgba(26, 26, 26, 0.1) 3.5px, transparent 4px);
+  background-size: 20px 20px;
+  border: 3px solid var(--lego-ink);
+  box-shadow: 3px 3px 0 var(--lego-ink), inset 0 -3px 0 var(--lego-yellow-dark);
 }
 
-.canvas-overlay {
-  position: absolute;
-  padding: 14px 18px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid var(--border);
-  font-size: 13px;
+:root[data-theme='lego'] .lego-switcher {
+  border: 3px solid var(--lego-ink);
+  background: var(--lego-yellow);
+  box-shadow: 3px 3px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .lego-switcher:hover {
+  transform: translateY(-2px);
+  background: #ffe033;
+}
+
+:root[data-theme='lego'] .lego-switcher:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .sidebar-header h1 {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .subtitle {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+:root[data-theme='lego'] .status-pill {
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  padding: 5px 7px;
+  background: var(--surface);
+  color: var(--lego-ink);
+  border: 2px solid var(--lego-ink);
+  box-shadow: 2px 2px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .status-active {
+  background: var(--lego-green);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .status-connecting {
+  background: #ffffff;
+  color: var(--lego-blue);
+}
+
+:root[data-theme='lego'] .status-closed {
+  background: #cbd5e1;
+  color: #334155;
+}
+
+:root[data-theme='lego'] .pii-banner {
+  font-weight: 600;
+  background: #fff3b0;
+  border: 2px solid var(--lego-ink);
+  border-left: 6px solid #d97706;
+  box-shadow: 2px 2px 0 var(--lego-ink);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .error-banner {
+  font-weight: 600;
+  background: #ffe4e6;
+  border: 2px solid var(--lego-ink);
+  border-left: 6px solid var(--lego-red);
+  box-shadow: 2px 2px 0 var(--lego-ink);
+  color: #7f1d1d;
+}
+
+:root[data-theme='lego'] .controls-card {
+  background: var(--surface);
+  border: 3px solid var(--lego-ink);
+  box-shadow: 3px 3px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .btn {
+  border: 3px solid var(--lego-ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--lego-ink);
+  background: #e2e8f0;
+  box-shadow:
+    3px 3px 0 var(--lego-ink),
+    inset 0 3px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+  transition: transform 60ms steps(2, end), box-shadow 60ms steps(2, end);
+}
+
+:root[data-theme='lego'] .btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .btn:disabled {
+  box-shadow: 1px 1px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .btn-primary {
+  background: var(--lego-blue);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .btn-primary:hover:not(:disabled) {
+  background: #0066e6;
+}
+
+:root[data-theme='lego'] .btn-danger {
+  background: var(--lego-red);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .btn-danger:hover:not(:disabled) {
+  background: #e61c1e;
+}
+
+:root[data-theme='lego'] .btn-secondary {
+  background: var(--lego-yellow);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .btn-secondary:hover:not(:disabled) {
+  background: #ffe033;
+}
+
+:root[data-theme='lego'] .btn-sm {
+  font-size: 11px;
+  box-shadow: 2px 2px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .meter-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  color: var(--lego-ink);
+  width: 32px;
+}
+
+:root[data-theme='lego'] .meter-track {
+  height: 12px;
+  background: #1a1a1a;
+  border: 2px solid var(--lego-ink);
+  padding: 1px;
+}
+
+:root[data-theme='lego'] .meter-fill {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--lego-green) 0 8px,
+    var(--lego-yellow) 8px 10px,
+    transparent 10px 12px
+  );
+  transition: width 60ms steps(6, end);
+}
+
+:root[data-theme='lego'] .text-fallback-form input {
+  border: 2px solid var(--lego-ink);
+  background: #ffffff;
+  box-shadow: inset 2px 2px 0 rgba(26, 26, 26, 0.1);
+  color: var(--lego-ink);
+  font-family: var(--font-mono);
+}
+
+:root[data-theme='lego'] .text-fallback-form input:focus {
+  outline: 2px solid var(--lego-blue);
+  outline-offset: -2px;
+}
+
+:root[data-theme='lego'] .inspector-section h2 {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .metric-badge {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  background: var(--surface);
+  border: 2px solid var(--lego-ink);
+  box-shadow: 2px 2px 0 var(--lego-ink);
   color: var(--muted);
-  text-align: center;
+}
+
+:root[data-theme='lego'] .metric-badge strong {
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .slot-pill {
+  background: var(--surface);
+  border: 2px solid var(--lego-ink);
+  border-top-width: 5px;
+  box-shadow: 2px 2px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .slot-pill[data-slot='firstName'],
+:root[data-theme='lego'] .slot-pill[data-slot='lastName'] {
+  border-top-color: var(--lego-blue);
+}
+
+:root[data-theme='lego'] .slot-pill[data-slot='email'] {
+  border-top-color: var(--lego-red);
+}
+
+:root[data-theme='lego'] .slot-pill[data-slot='phone'] {
+  border-top-color: var(--lego-green);
+}
+
+:root[data-theme='lego'] .slot-pill[data-slot='description'] {
+  border-top-color: var(--lego-yellow);
+}
+
+:root[data-theme='lego'] .slot-pill.changed {
+  background: #fff3b0;
+  border-color: var(--lego-red);
+  box-shadow: 3px 3px 0 var(--lego-ink);
+}
+
+:root[data-theme='lego'] .slot-key {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+:root[data-theme='lego'] .slot-val {
+  font-weight: 600;
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .tool-item {
+  background: var(--surface);
+  border: 2px solid var(--lego-ink);
+  box-shadow: 2px 2px 0 var(--lego-ink);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .tool-status {
+  border: 2px solid var(--lego-ink);
+  font-family: var(--font-ui);
+}
+
+:root[data-theme='lego'] .tool-status-running {
+  background: var(--lego-blue);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .tool-status-done {
+  background: var(--lego-green);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .tool-status-cancelled {
+  background: var(--lego-yellow);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .tool-status-error {
+  background: var(--lego-red);
+  color: #ffffff;
+}
+
+:root[data-theme='lego'] .transcript-log {
+  background: #eae6d8;
+  border: 3px solid var(--lego-ink);
+  box-shadow: inset 2px 2px 0 rgba(26, 26, 26, 0.12);
+}
+
+:root[data-theme='lego'] .msg {
+  background: var(--surface);
+  border: 2px solid var(--lego-ink);
+  box-shadow: 2px 2px 0 var(--lego-ink);
+  color: var(--lego-ink);
+}
+
+:root[data-theme='lego'] .msg-user {
+  background: #e8f1ff;
+  border-left: 6px solid var(--lego-blue);
+}
+
+:root[data-theme='lego'] .msg-assistant {
+  background: #ffffff;
+  border-left: 6px solid var(--lego-green);
+}
+
+:root[data-theme='lego'] .msg-role {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+}
+
+:root[data-theme='lego'] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:root[data-theme='lego'] ::-webkit-scrollbar-track {
+  background: #d8d3c2;
+  border-left: 2px solid var(--lego-ink);
+}
+
+:root[data-theme='lego'] ::-webkit-scrollbar-thumb {
+  background: var(--lego-yellow);
+  border: 2px solid var(--lego-ink);
+}
+
+:root[data-theme='lego'] ::-webkit-scrollbar-thumb:hover {
+  background: var(--lego-red);
 }

@@ -109,6 +109,9 @@ export class Session {
         case 'stop':
           void this.dispose();
           break;
+        case 'set_theme':
+          this.crm.setTheme?.(parsed.value.theme);
+          break;
         case 'text_input':
           if (!this.started) {
             void this.start().then(() => {

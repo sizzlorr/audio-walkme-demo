@@ -2,7 +2,6 @@ import type { ContactFieldKey } from '../types.js';
 
 export const ESPO_BASE_URL = 'https://demo.us.espocrm.com/';
 export const ESPO_CONTACTS_LIST_URL = 'https://demo.us.espocrm.com/#Contact';
-export const ESPO_CREATE_CONTACT_URL = 'https://demo.us.espocrm.com/#Contact/create';
 export const CONTACTS_LIST_URL_RE = /#Contact(?:\/list)?$/i;
 export const SAVED_CONTACT_URL_RE = /#Contact\/view\/([a-z0-9]+)/i;
 export const EDIT_CONTACT_URL_RE = /#Contact\/edit\/([a-z0-9]+)/i;

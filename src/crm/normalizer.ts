@@ -1,3 +1,5 @@
+import type { ContactFieldUpdates } from '../types.js';
+
 const SPOKEN_DIGIT_WORDS: Record<string, string> = {
   zero: '0',
   oh: '0',
@@ -104,20 +106,12 @@ export function normalizePhone(raw: string): string {
   return ext ? `${formatted} ext ${ext}` : formatted;
 }
 
-export interface RawContactFields {
-  firstName?: string;
-  lastName?: string;
-  email?: string;
-  phone?: string;
-  description?: string;
-}
-
 /**
  * Normalizes provided contact fields while preserving explicit empty strings ("")
  * used to clear fields on the CRM form.
  */
-export function normalizeContactFields(fields: RawContactFields): RawContactFields {
-  const out: RawContactFields = {};
+export function normalizeContactFields(fields: ContactFieldUpdates): ContactFieldUpdates {
+  const out: ContactFieldUpdates = {};
 
   if (fields.firstName !== undefined) {
     out.firstName = normalizeName(fields.firstName);

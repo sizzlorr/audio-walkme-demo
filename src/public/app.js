@@ -16,6 +16,39 @@ const liveDot = document.getElementById('liveDot');
 const crmCanvas = document.getElementById('crmCanvas');
 const canvasOverlay = document.getElementById('canvasOverlay');
 const canvasCtx = crmCanvas.getContext('2d');
+const themeToggleBtn = document.getElementById('themeToggleBtn');
+
+const THEME_STORAGE_KEY = 'cw_ui_theme';
+let currentTheme = 'loft';
+try {
+  if (localStorage.getItem(THEME_STORAGE_KEY) === 'lego') {
+    currentTheme = 'lego';
+  }
+} catch {
+  // ignore storage errors
+}
+
+function applyTheme(theme, { persist = true, notifyServer = true } = {}) {
+  currentTheme = theme === 'lego' ? 'lego' : 'loft';
+  document.documentElement.dataset.theme = currentTheme;
+  if (themeToggleBtn) {
+    const isLego = currentTheme === 'lego';
+    themeToggleBtn.setAttribute('aria-pressed', String(isLego));
+    themeToggleBtn.title = isLego ? 'Switch to Loft theme' : 'Switch to LEGO theme';
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, currentTheme);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (notifyServer && voiceWs?.readyState === WebSocket.OPEN) {
+    voiceWs.send(JSON.stringify({ type: 'set_theme', theme: currentTheme }));
+  }
+}
+
+applyTheme(currentTheme, { persist: false, notifyServer: false });
 
 let sessionId = crypto.randomUUID();
 let voiceWs = null;
@@ -269,7 +302,7 @@ function renderToolEvent(event) {
   rightSpan.style.alignItems = 'center';
 
   const timeSpan = document.createElement('span');
-  timeSpan.style.color = '#94a3b8';
+  timeSpan.className = 'tool-time';
   timeSpan.textContent = durationText;
 
   const statusSpan = document.createElement('span');
@@ -593,6 +626,7 @@ async function connectSession({ withMic = true } = {}) {
   };
 
   voiceWs.send(JSON.stringify({ type: 'start' }));
+  voiceWs.send(JSON.stringify({ type: 'set_theme', theme: currentTheme }));
   if (withMic) {
     try {
       await audioState.startMic();
@@ -651,6 +685,10 @@ reconnectBtn.addEventListener('click', () => {
 muteBtn.addEventListener('click', () => {
   const muted = audioState.toggleMute();
   muteBtn.textContent = muted ? 'Unmute Mic' : 'Mute Mic';
+});
+
+themeToggleBtn?.addEventListener('click', () => {
+  applyTheme(currentTheme === 'lego' ? 'loft' : 'lego');
 });
 
 textForm.addEventListener('submit', async (ev) => {

@@ -14,6 +14,7 @@ import {
   type RemoveEmailResult,
   type SaveContactResult,
   type ScreencastFrame,
+  type UiTheme,
 } from '../types.js';
 import { isAllowedEspoUrl } from '../utils/validation.js';
 import {
@@ -21,12 +22,11 @@ import {
   CURSOR_CLICK_SETTLE_MS,
   CURSOR_GLIDE_MS,
   CURSOR_ID,
-  CURSOR_OVERLAY_CSS,
   CURSOR_STYLE_ID,
-  CURSOR_SVG_PATH_D,
   CURSOR_VISIBLE_CLASS,
   RIPPLE_CLASS,
   computeClickPoint,
+  getCursorThemeSpec,
 } from './cursor.js';
 import {
   CONTACTS_LIST_URL_RE,
@@ -67,7 +67,7 @@ export async function closeSharedBrowser(): Promise<void> {
   }
 }
 
-export interface PlaywrightCrmOptions {
+interface PlaywrightCrmOptions {
   headless?: boolean;
   browser?: Browser;
 }
@@ -79,6 +79,7 @@ export class PlaywrightCrmController implements CrmController {
   private page: Page | null = null;
   private cdp: CDPSession | null = null;
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private cursorTheme: UiTheme = 'loft';
   private disposed = false;
 
   constructor(options: PlaywrightCrmOptions = {}) {
@@ -88,6 +89,53 @@ export class PlaywrightCrmController implements CrmController {
 
   getCurrentUrl(): string {
     return this.page?.url() ?? '';
+  }
+
+  setTheme(theme: UiTheme): void {
+    this.cursorTheme = theme;
+    if (this.disposed || !this.page || this.page.isClosed()) return;
+    const spec = getCursorThemeSpec(theme);
+    void this.page
+      .evaluate(
+        ({ highlightClass, highlightStyleId, cursorId, cursorStyleId, spec }) => {
+          const hlStyle = document.getElementById(highlightStyleId);
+          if (hlStyle && hlStyle.dataset.theme !== spec.theme) {
+            hlStyle.dataset.theme = spec.theme;
+            hlStyle.textContent = `.${highlightClass} { ${spec.highlightRule} }`;
+          }
+
+          const curStyle = document.getElementById(cursorStyleId);
+          if (curStyle && curStyle.dataset.theme !== spec.theme) {
+            curStyle.dataset.theme = spec.theme;
+            curStyle.textContent = spec.overlayCss;
+          }
+
+          const cur = document.getElementById(cursorId);
+          if (cur && cur.dataset.theme !== spec.theme) {
+            cur.dataset.theme = spec.theme;
+            const svg = cur.querySelector('svg');
+            const path = cur.querySelector('path');
+            if (svg) {
+              svg.setAttribute('shape-rendering', spec.shapeRendering);
+            }
+            if (path) {
+              path.setAttribute('d', spec.pathD);
+              path.setAttribute('fill', spec.fill);
+              path.setAttribute('stroke', spec.stroke);
+              path.setAttribute('stroke-width', spec.strokeWidth);
+              path.setAttribute('stroke-linejoin', spec.strokeLinejoin);
+            }
+          }
+        },
+        {
+          highlightClass: HIGHLIGHT_CLASS,
+          highlightStyleId: HIGHLIGHT_STYLE_ID,
+          cursorId: CURSOR_ID,
+          cursorStyleId: CURSOR_STYLE_ID,
+          spec,
+        },
+      )
+      .catch(() => undefined);
   }
 
   private async ensurePage(): Promise<Page> {
@@ -300,6 +348,8 @@ export class PlaywrightCrmController implements CrmController {
       this.highlightTimer = null;
     }
 
+    const spec = getCursorThemeSpec(this.cursorTheme);
+
     const geometry = await page
       .evaluate(
         ({
@@ -309,38 +359,62 @@ export class PlaywrightCrmController implements CrmController {
           highlightStyleId,
           cursorId,
           cursorStyleId,
-          cursorCss,
-          pathD,
+          spec,
         }) => {
-          if (!document.getElementById(highlightStyleId)) {
-            const hlStyle = document.createElement('style');
+          let hlStyle = document.getElementById(highlightStyleId) as HTMLStyleElement | null;
+          if (!hlStyle) {
+            hlStyle = document.createElement('style');
             hlStyle.id = highlightStyleId;
-            hlStyle.textContent = `.${highlightClass} { outline: 3px solid #3b82f6 !important; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75) !important; transition: outline 0.2s ease, box-shadow 0.2s ease !important; }`;
             document.head.appendChild(hlStyle);
           }
-
-          if (!document.getElementById(cursorStyleId)) {
-            const curStyle = document.createElement('style');
-            curStyle.id = cursorStyleId;
-            curStyle.textContent = cursorCss;
-            document.head.appendChild(curStyle);
+          if (hlStyle.dataset.theme !== spec.theme) {
+            hlStyle.dataset.theme = spec.theme;
+            hlStyle.textContent = `.${highlightClass} { ${spec.highlightRule} }`;
           }
 
-          if (!document.getElementById(cursorId)) {
-            const cur = document.createElement('div');
+          let curStyle = document.getElementById(cursorStyleId) as HTMLStyleElement | null;
+          if (!curStyle) {
+            curStyle = document.createElement('style');
+            curStyle.id = cursorStyleId;
+            document.head.appendChild(curStyle);
+          }
+          if (curStyle.dataset.theme !== spec.theme) {
+            curStyle.dataset.theme = spec.theme;
+            curStyle.textContent = spec.overlayCss;
+          }
+
+          let cur = document.getElementById(cursorId);
+          if (!cur) {
+            cur = document.createElement('div');
             cur.id = cursorId;
+            cur.dataset.theme = spec.theme;
             const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('shape-rendering', spec.shapeRendering);
             const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            path.setAttribute('d', pathD);
-            path.setAttribute('fill', '#2563eb');
-            path.setAttribute('stroke', '#ffffff');
-            path.setAttribute('stroke-width', '1.8');
-            path.setAttribute('stroke-linejoin', 'round');
+            path.setAttribute('d', spec.pathD);
+            path.setAttribute('fill', spec.fill);
+            path.setAttribute('stroke', spec.stroke);
+            path.setAttribute('stroke-width', spec.strokeWidth);
+            path.setAttribute('stroke-linejoin', spec.strokeLinejoin);
             svg.appendChild(path);
             cur.appendChild(svg);
             document.body.appendChild(cur);
             void cur.offsetWidth;
+          } else if (cur.dataset.theme !== spec.theme) {
+            cur.dataset.theme = spec.theme;
+            const svg = cur.querySelector('svg');
+            const path = cur.querySelector('path');
+            if (svg) {
+              svg.setAttribute('shape-rendering', spec.shapeRendering);
+            }
+            if (path) {
+              path.setAttribute('d', spec.pathD);
+              path.setAttribute('fill', spec.fill);
+              path.setAttribute('stroke', spec.stroke);
+              path.setAttribute('stroke-width', spec.strokeWidth);
+              path.setAttribute('stroke-linejoin', spec.strokeLinejoin);
+            }
           }
 
           for (const prev of document.querySelectorAll(`.${highlightClass}`)) {
@@ -374,8 +448,7 @@ export class PlaywrightCrmController implements CrmController {
           highlightStyleId: HIGHLIGHT_STYLE_ID,
           cursorId: CURSOR_ID,
           cursorStyleId: CURSOR_STYLE_ID,
-          cursorCss: CURSOR_OVERLAY_CSS,
-          pathD: CURSOR_SVG_PATH_D,
+          spec,
         },
       )
       .catch(() => null);

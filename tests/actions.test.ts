@@ -325,8 +325,7 @@ describe('CrmActionRunner', () => {
 
   it('navigates to Contacts list and discards unsaved draft fields', async () => {
     const crm = new MockCrmController();
-    const events: ServerWsEvent[] = [];
-    const runner = new CrmActionRunner(crm, (e) => events.push(e));
+    const runner = new CrmActionRunner(crm, () => {});
 
     await runner.executeToolCall({
       id: 'u-draft',

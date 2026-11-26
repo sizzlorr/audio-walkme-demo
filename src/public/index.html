@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="loft">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EspoCRM Voice-Driven Browser Agent</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap"
+    />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -107,6 +113,22 @@
           <div id="transcriptLog" class="transcript-log"></div>
         </section>
       </aside>
+
+      <button
+        id="themeToggleBtn"
+        type="button"
+        class="lego-switcher"
+        title="Switch to LEGO theme"
+        aria-label="Toggle LEGO theme"
+        aria-pressed="false"
+      >
+        <svg class="lego-brick-icon" width="34" height="28" viewBox="0 0 28 24" aria-hidden="true">
+          <rect x="4" y="2" width="7" height="4" fill="#d01012" stroke="#1a1a1a" stroke-width="2" />
+          <rect x="17" y="2" width="7" height="4" fill="#d01012" stroke="#1a1a1a" stroke-width="2" />
+          <rect x="1" y="6" width="26" height="16" fill="#d01012" stroke="#1a1a1a" stroke-width="2" />
+          <rect x="3" y="8" width="22" height="3" fill="#ff595b" />
+        </svg>
+      </button>
     </div>
 
     <script type="module" src="app.js"></script>

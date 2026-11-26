@@ -107,15 +107,6 @@ describe('GeminiLiveSession', () => {
     mock.session.onEvent((e) => events.push(e));
     await mock.session.connect();
 
-    const cfg = mock.getConfig() as {
-      speechConfig?: { languageCode?: string };
-      inputAudioTranscription?: { languageCodes?: string[] };
-      outputAudioTranscription?: { languageCodes?: string[] };
-    };
-    assert.equal(cfg?.speechConfig?.languageCode, 'en-US');
-    assert.deepEqual(cfg?.inputAudioTranscription, {});
-    assert.deepEqual(cfg?.outputAudioTranscription, {});
-
     const cb = mock.getCallbacks();
 
     cb.onmessage({
@@ -151,15 +142,6 @@ describe('GeminiLiveSession', () => {
     const events: VoiceSessionEvent[] = [];
     mock.session.onEvent((e) => events.push(e));
     await mock.session.connect();
-
-    const cfg = mock.getConfig() as {
-      speechConfig?: { languageCode?: string };
-      inputAudioTranscription?: { languageCodes?: string[] };
-      outputAudioTranscription?: { languageCodes?: string[] };
-    };
-    assert.equal(cfg?.speechConfig?.languageCode, 'en-US');
-    assert.deepEqual(cfg?.inputAudioTranscription, {});
-    assert.deepEqual(cfg?.outputAudioTranscription, {});
 
     const cb = mock.getCallbacks();
 

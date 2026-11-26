@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createAppServer } from '../src/server.js';
+import { Session } from '../src/session.js';
 import {
   createEmptyFormState,
   type AddEmailResult,
@@ -26,6 +27,8 @@ import {
 class StubCrm implements CrmController {
   disposed = false;
   onFrame: ((frame: ScreencastFrame) => void) | null = null;
+  firstUpdateGate: Promise<void> | null = null;
+  private updateCalls = 0;
 
   async startScreencast(onFrame: (frame: ScreencastFrame) => void): Promise<void> {
     this.onFrame = onFrame;
@@ -40,11 +43,15 @@ class StubCrm implements CrmController {
     return 'Contact/create';
   }
   async updateFields(
-    _updates: ContactFieldUpdates,
+    updates: ContactFieldUpdates,
   ): Promise<{ updatedKeys: ContactFieldKey[]; formState: FormState; currentView: CurrentView }> {
+    this.updateCalls += 1;
+    if (this.updateCalls === 1 && this.firstUpdateGate) {
+      await this.firstUpdateGate;
+    }
     return {
-      updatedKeys: ['firstName'],
-      formState: { ...createEmptyFormState(), firstName: 'Alice' },
+      updatedKeys: Object.keys(updates) as ContactFieldKey[],
+      formState: { ...createEmptyFormState(), ...updates },
       currentView: 'Contact/create',
     };
   }
@@ -97,6 +104,7 @@ class StubVoice implements VoiceSession {
   disposed = false;
   texts: string[] = [];
   toolResponses: ToolResponsePayload[] = [];
+  toolResponseBatches: ToolResponsePayload[][] = [];
   private handlers = new Set<(e: VoiceSessionEvent) => void>();
 
   async connect(): Promise<void> {}
@@ -110,6 +118,7 @@ class StubVoice implements VoiceSession {
     });
   }
   sendToolResponses(responses: ToolResponsePayload[]): void {
+    this.toolResponseBatches.push(responses);
     this.toolResponses.push(...responses);
   }
   onEvent(handler: (e: VoiceSessionEvent) => void): () => void {
@@ -296,5 +305,45 @@ describe('AppServer & SessionManager', () => {
       await server.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('coalesces overlapping tool_calls batches into one sendToolResponses call and omits cancelled IDs', async () => {
+    const { promise: gate, resolve: releaseGate } = Promise.withResolvers<void>();
+    const crm = new StubCrm();
+    crm.firstUpdateGate = gate;
+    const voice = new StubVoice();
+
+    const session = new Session({
+      id: 'coalesce-test',
+      crm,
+      voice,
+      onDisposed() {},
+    });
+
+    await session.start();
+
+    voice.emit({
+      type: 'tool_calls',
+      calls: [{ id: 'tc-1', name: 'update_contact_fields', args: { firstName: 'John' } }],
+    });
+    voice.emit({
+      type: 'tool_calls',
+      calls: [
+        { id: 'tc-2', name: 'update_contact_fields', args: { lastName: 'Doe' } },
+        { id: 'tc-3', name: 'update_contact_fields', args: { email: 'skip@example.com' } },
+      ],
+    });
+    voice.emit({ type: 'tool_call_cancellation', ids: ['tc-3'] });
+
+    releaseGate();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    assert.equal(voice.toolResponseBatches.length, 1);
+    assert.deepEqual(
+      voice.toolResponses.map((r) => r.id),
+      ['tc-1', 'tc-2'],
+    );
+
+    await session.dispose();
   });
 });

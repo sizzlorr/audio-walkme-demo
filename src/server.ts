@@ -13,7 +13,7 @@ import { GeminiLiveSession } from './voice/gemini-live.js';
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-export function resolvePublicDir(explicitDir?: string): string {
+function resolvePublicDir(explicitDir?: string): string {
   if (explicitDir) return explicitDir;
   const currentDir = import.meta.dirname;
   const defaultPublic = path.resolve(currentDir, 'public');
@@ -30,7 +30,7 @@ export function resolvePublicDir(explicitDir?: string): string {
   return defaultPublic;
 }
 
-export interface AppServerOptions {
+interface AppServerOptions {
   host?: string;
   port?: number;
   maxSessions?: number;
@@ -40,7 +40,7 @@ export interface AppServerOptions {
   createVoice?: () => VoiceSession;
 }
 
-export interface RunningAppServer {
+interface RunningAppServer {
   host: string;
   port: number;
   sessionManager: SessionManager;

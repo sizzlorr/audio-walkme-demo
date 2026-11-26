@@ -94,6 +94,15 @@ describe('WebSocket & URL security validators', () => {
     assert.equal(validateClientWsMessage('{"type":"text_input","text":""}').ok, false);
     assert.equal(validateClientWsMessage('{"type":"text_input","text":"Привіт"}').ok, false);
     assert.equal(validateClientWsMessage('{"type":"eval","code":"1"}').ok, false);
+    assert.deepEqual(validateClientWsMessage('{"type":"set_theme","theme":"lego"}'), {
+      ok: true,
+      value: { type: 'set_theme', theme: 'lego' },
+    });
+    assert.deepEqual(validateClientWsMessage('{"type":"set_theme","theme":"loft"}'), {
+      ok: true,
+      value: { type: 'set_theme', theme: 'loft' },
+    });
+    assert.equal(validateClientWsMessage('{"type":"set_theme","theme":"neon"}').ok, false);
   });
 
   it('enforces demo.us.espocrm.com HTTPS URL boundary', () => {

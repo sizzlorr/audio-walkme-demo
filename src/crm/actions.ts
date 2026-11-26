@@ -14,7 +14,7 @@ import {
 } from '../utils/validation.js';
 import { normalizeContactFields, normalizeEmail } from './normalizer.js';
 
-export type ToolExecutionOutcome =
+type ToolExecutionOutcome =
   | { cancelled: true }
   | { cancelled: false; response: ToolResponsePayload };
 
