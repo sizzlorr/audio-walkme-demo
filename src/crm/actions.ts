@@ -1,0 +1,218 @@
+import {
+  type CrmController,
+  type ServerWsEvent,
+  type ToolCallRequest,
+  type ToolResponsePayload,
+} from '../types.js';
+import { AsyncMutex } from '../utils/mutex.js';
+import {
+  validateAddStreamNoteArgs,
+  validateSaveContactArgs,
+  validateUpdateContactArgs,
+} from '../utils/validation.js';
+import { normalizeContactFields } from './normalizer.js';
+
+export type ToolExecutionOutcome =
+  | { cancelled: true }
+  | { cancelled: false; response: ToolResponsePayload };
+
+export class CrmActionRunner {
+  private readonly cancelledIds = new Set<string>();
+  private readonly pendingControllers = new Map<string, AbortController>();
+
+  constructor(
+    private readonly crm: CrmController,
+    private readonly emit: (event: ServerWsEvent) => void,
+    private readonly mutex: AsyncMutex = new AsyncMutex(),
+  ) {}
+
+  cancelCalls(ids: string[]): void {
+    for (const id of ids) {
+      this.cancelledIds.add(id);
+      this.pendingControllers.get(id)?.abort();
+    }
+  }
+
+  async executeToolCall(call: ToolCallRequest): Promise<ToolExecutionOutcome> {
+    if (this.cancelledIds.has(call.id)) {
+      this.emit({
+        type: 'tool_event',
+        id: call.id,
+        name: call.name,
+        args: call.args,
+        status: 'cancelled',
+      });
+      return { cancelled: true };
+    }
+
+    const controller = new AbortController();
+    this.pendingControllers.set(call.id, controller);
+    const startedAt = Date.now();
+
+    this.emit({
+      type: 'tool_event',
+      id: call.id,
+      name: call.name,
+      args: call.args,
+      status: 'running',
+    });
+
+    try {
+      const responsePayload = await this.mutex.runExclusive(async () => {
+        if (this.cancelledIds.has(call.id) || controller.signal.aborted) {
+          throw new DOMException('Tool call cancelled', 'AbortError');
+        }
+        return this.dispatchTool(call, controller.signal);
+      }, controller.signal);
+
+      if (this.cancelledIds.has(call.id)) {
+        this.emit({
+          type: 'tool_event',
+          id: call.id,
+          name: call.name,
+          args: call.args,
+          durationMs: Date.now() - startedAt,
+          status: 'cancelled',
+        });
+        return { cancelled: true };
+      }
+
+      const durationMs = Date.now() - startedAt;
+      this.emit({
+        type: 'tool_event',
+        id: call.id,
+        name: call.name,
+        args: call.args,
+        durationMs,
+        status: 'done',
+      });
+
+      const currentUrl = this.crm.getCurrentUrl();
+      if (currentUrl) {
+        this.emit({ type: 'url_update', url: currentUrl });
+      }
+
+      return {
+        cancelled: false,
+        response: {
+          id: call.id,
+          name: call.name,
+          response: responsePayload,
+        },
+      };
+    } catch (err) {
+      const durationMs = Date.now() - startedAt;
+      if (
+        this.cancelledIds.has(call.id) ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        this.emit({
+          type: 'tool_event',
+          id: call.id,
+          name: call.name,
+          args: call.args,
+          durationMs,
+          status: 'cancelled',
+        });
+        return { cancelled: true };
+      }
+
+      const message = err instanceof Error ? err.message : 'Tool execution failed.';
+      this.emit({
+        type: 'tool_event',
+        id: call.id,
+        name: call.name,
+        args: call.args,
+        durationMs,
+        status: 'error',
+        error: message,
+      });
+
+      return {
+        cancelled: false,
+        response: {
+          id: call.id,
+          name: call.name,
+          response: { status: 'error', reason: message },
+        },
+      };
+    } finally {
+      this.pendingControllers.delete(call.id);
+    }
+  }
+
+  private async dispatchTool(
+    call: ToolCallRequest,
+    signal: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    switch (call.name) {
+      case 'navigate_to_create_contact': {
+        const nav = await this.crm.ensureCreateContactView();
+        this.emit({ type: 'state_update', formState: nav.formState });
+        return {
+          status: 'ready',
+          currentView: nav.currentView,
+          formState: nav.formState,
+        };
+      }
+
+      case 'update_contact_fields': {
+        const validated = validateUpdateContactArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+
+        const normalized = normalizeContactFields(validated.value);
+        const updated = await this.crm.updateFields(normalized, signal);
+        this.emit({ type: 'state_update', formState: updated.formState });
+        return {
+          status: 'updated',
+          currentView: updated.currentView,
+          updatedKeys: updated.updatedKeys,
+          formState: updated.formState,
+        };
+      }
+
+      case 'save_contact': {
+        const validated = validateSaveContactArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+
+        const result = await this.crm.saveContact(validated.value.forceDuplicate);
+        if (result.status === 'saved') {
+          this.emit({ type: 'state_update', formState: result.savedContact });
+        } else if (result.status === 'validation_error') {
+          this.emit({ type: 'state_update', formState: result.formState });
+        }
+        return { ...result };
+      }
+
+      case 'cancel_contact': {
+        const result = await this.crm.cancelContact();
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'add_stream_note': {
+        const validated = validateAddStreamNoteArgs(call.args);
+        if (!validated.ok) {
+          return { status: 'validation_error', reason: validated.error };
+        }
+        const result = await this.crm.addStreamNote(validated.value.note);
+        return { ...result };
+      }
+
+      default:
+        return { status: 'error', reason: `Unknown tool: ${call.name}` };
+    }
+  }
+}

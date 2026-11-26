@@ -1,0 +1,539 @@
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
+import {
+  CONTACT_FIELD_KEYS,
+  createEmptyFormState,
+  type AddStreamNoteResult,
+  type CancelContactResult,
+  type ContactFieldKey,
+  type ContactFieldUpdates,
+  type CrmController,
+  type CurrentView,
+  type FormState,
+  type SaveContactResult,
+  type ScreencastFrame,
+} from '../types.js';
+import { isAllowedEspoUrl } from '../utils/validation.js';
+import {
+  EDIT_CONTACT_URL_RE,
+  ESPO_BASE_URL,
+  ESPO_CREATE_CONTACT_URL,
+  SAVED_CONTACT_URL_RE,
+  SELECTORS,
+} from './selectors.js';
+
+const HIGHLIGHT_CLASS = 'cw-active-highlight';
+const HIGHLIGHT_STYLE_ID = 'cw-highlight-style';
+const HIGHLIGHT_PRE_FILL_MS = 130;
+const HIGHLIGHT_CLEAR_MS = 900;
+
+let sharedBrowserPromise: Promise<Browser> | null = null;
+let sharedBrowserHeadless: boolean | null = null;
+
+async function getSharedBrowser(headless: boolean): Promise<Browser> {
+  if (sharedBrowserPromise && sharedBrowserHeadless === headless) {
+    const existing = await sharedBrowserPromise.catch(() => null);
+    if (existing?.isConnected()) {
+      return existing;
+    }
+  }
+  sharedBrowserHeadless = headless;
+  sharedBrowserPromise = chromium.launch({ headless });
+  return sharedBrowserPromise;
+}
+
+export async function closeSharedBrowser(): Promise<void> {
+  const promise = sharedBrowserPromise;
+  sharedBrowserPromise = null;
+  sharedBrowserHeadless = null;
+  if (!promise) return;
+  const browser = await promise.catch(() => null);
+  if (browser?.isConnected()) {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+export interface PlaywrightCrmOptions {
+  headless?: boolean;
+  browser?: Browser;
+}
+
+export class PlaywrightCrmController implements CrmController {
+  private readonly headless: boolean;
+  private readonly injectedBrowser?: Browser;
+  private context: BrowserContext | null = null;
+  private page: Page | null = null;
+  private cdp: CDPSession | null = null;
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+
+  constructor(options: PlaywrightCrmOptions = {}) {
+    this.headless = options.headless ?? process.env.HEADLESS !== 'false';
+    this.injectedBrowser = options.browser;
+  }
+
+  getCurrentUrl(): string {
+    return this.page?.url() ?? '';
+  }
+
+  private async ensurePage(): Promise<Page> {
+    if (this.disposed) {
+      throw new Error('PlaywrightCrmController has been disposed.');
+    }
+    if (this.page && !this.page.isClosed()) {
+      return this.page;
+    }
+
+    const browser = this.injectedBrowser ?? (await getSharedBrowser(this.headless));
+    this.context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    this.page = await this.context.newPage();
+    this.page.on('dialog', (dialog) => {
+      void dialog.accept().catch(() => undefined);
+    });
+    return this.page;
+  }
+
+  private async safeGoto(page: Page, targetUrl: string): Promise<void> {
+    if (!isAllowedEspoUrl(targetUrl)) {
+      throw new Error(`Blocked navigation outside allowed origin: ${targetUrl}`);
+    }
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  }
+
+  private async ensureLoggedIn(page: Page): Promise<void> {
+    const current = page.url();
+    if (!isAllowedEspoUrl(current)) {
+      await this.safeGoto(page, ESPO_BASE_URL);
+    }
+
+    await Promise.race([
+      page.locator(SELECTORS.authShell).first().waitFor({ state: 'visible', timeout: 20000 }),
+      page.locator(SELECTORS.loginButton).first().waitFor({ state: 'visible', timeout: 20000 }),
+    ]);
+
+    if (!(await page.locator(SELECTORS.authShell).first().isVisible().catch(() => false))) {
+      await page.locator(SELECTORS.loginButton).first().click();
+      await page.locator(SELECTORS.authShell).first().waitFor({ state: 'visible', timeout: 20000 });
+    }
+  }
+
+  async startScreencast(onFrame: (frame: ScreencastFrame) => void): Promise<void> {
+    const page = await this.ensurePage();
+    if (this.cdp) return;
+
+    const cdp = await page.context().newCDPSession(page);
+    this.cdp = cdp;
+
+    cdp.on('Page.screencastFrame', (event) => {
+      // Acknowledge immediately so Chrome continues emitting frames.
+      void cdp
+        .send('Page.screencastFrameAck', { sessionId: event.sessionId })
+        .catch(() => undefined);
+      if (this.disposed) return;
+      onFrame({
+        jpeg: Buffer.from(event.data, 'base64'),
+        url: page.url(),
+      });
+    });
+
+    await cdp.send('Page.startScreencast', {
+      format: 'jpeg',
+      quality: 75,
+      maxWidth: 1280,
+      everyNthFrame: 1,
+    });
+
+    // Navigate and log into EspoCRM immediately so the viewport never sits on about:blank.
+    await this.ensureLoggedIn(page);
+  }
+
+  async ensureCreateContactView(): Promise<{ currentView: CurrentView; formState: FormState }> {
+    const page = await this.ensurePage();
+    await this.ensureLoggedIn(page);
+    await this.dismissModalIfOpen();
+
+    if (!page.url().includes('#Contact/create') || !(await this.isFormInputVisible(page))) {
+      await this.safeGoto(page, ESPO_CREATE_CONTACT_URL);
+      await page
+        .locator(SELECTORS.fields.firstName)
+        .first()
+        .waitFor({ state: 'visible', timeout: 20000 });
+    }
+
+    return {
+      currentView: 'Contact/create',
+      formState: await this.readFormState(),
+    };
+  }
+
+  private async isFormInputVisible(page: Page): Promise<boolean> {
+    return page
+      .locator(SELECTORS.fields.firstName)
+      .first()
+      .isVisible()
+      .catch(() => false);
+  }
+
+  async dismissModalIfOpen(): Promise<void> {
+    const page = await this.ensurePage();
+    const modal = page.locator(SELECTORS.modalDialog).first();
+    if (!(await modal.isVisible().catch(() => false))) {
+      return;
+    }
+
+    const cancelBtn = page.locator(SELECTORS.modalCancel).first();
+    if (await cancelBtn.isVisible().catch(() => false)) {
+      await cancelBtn.click().catch(() => undefined);
+    } else {
+      await page.keyboard.press('Escape').catch(() => undefined);
+    }
+    await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => undefined);
+  }
+
+  async prepareForFieldEdit(): Promise<CurrentView> {
+    const page = await this.ensurePage();
+    await this.ensureLoggedIn(page);
+    await this.dismissModalIfOpen();
+
+    const url = page.url();
+    if (url.includes('#Contact/create') && (await this.isFormInputVisible(page))) {
+      return 'Contact/create';
+    }
+    if (EDIT_CONTACT_URL_RE.test(url) && (await this.isFormInputVisible(page))) {
+      return 'Contact/edit';
+    }
+    if (SAVED_CONTACT_URL_RE.test(url)) {
+      const editBtn = page.locator(SELECTORS.editButton).first();
+      if (await editBtn.isVisible().catch(() => false)) {
+        await this.highlightSelectors([SELECTORS.editButton]);
+        await editBtn.click();
+        await page
+          .locator(SELECTORS.fields.firstName)
+          .first()
+          .waitFor({ state: 'visible', timeout: 15000 });
+        return 'Contact/edit';
+      }
+    }
+
+    await this.ensureCreateContactView();
+    return 'Contact/create';
+  }
+
+  private async highlightSelectors(selectors: string[]): Promise<void> {
+    const page = await this.ensurePage();
+    if (selectors.length === 0) return;
+
+    if (this.highlightTimer) {
+      clearTimeout(this.highlightTimer);
+      this.highlightTimer = null;
+    }
+
+    await page
+      .evaluate(
+        ({ sels, className, styleId }) => {
+          if (!document.getElementById(styleId)) {
+            const style = document.createElement('style');
+            style.id = styleId;
+            style.textContent = `.${className} { outline: 3px solid #3b82f6 !important; box-shadow: 0 0 14px rgba(59, 130, 246, 0.75) !important; transition: outline 0.2s ease, box-shadow 0.2s ease !important; }`;
+            document.head.appendChild(style);
+          }
+
+          for (const prev of document.querySelectorAll(`.${className}`)) {
+            prev.classList.remove(className);
+          }
+
+          let scrolled = false;
+          for (const sel of sels) {
+            const el = document.querySelector(sel);
+            if (!el) continue;
+            if (!scrolled) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              scrolled = true;
+            }
+            el.classList.add(className);
+          }
+        },
+        { sels: selectors, className: HIGHLIGHT_CLASS, styleId: HIGHLIGHT_STYLE_ID },
+      )
+      .catch(() => undefined);
+
+    await new Promise((resolve) => setTimeout(resolve, HIGHLIGHT_PRE_FILL_MS));
+
+    this.highlightTimer = setTimeout(() => {
+      this.highlightTimer = null;
+      if (this.disposed || !this.page || this.page.isClosed()) return;
+      void this.page
+        .evaluate((className) => {
+          for (const el of document.querySelectorAll(`.${className}`)) {
+            el.classList.remove(className);
+          }
+        }, HIGHLIGHT_CLASS)
+        .catch(() => undefined);
+    }, HIGHLIGHT_CLEAR_MS);
+  }
+
+  async updateFields(
+    updates: ContactFieldUpdates,
+    signal?: AbortSignal,
+  ): Promise<{
+    updatedKeys: ContactFieldKey[];
+    formState: FormState;
+    currentView: CurrentView;
+  }> {
+    const currentView = await this.prepareForFieldEdit();
+    const page = await this.ensurePage();
+
+    const keysToUpdate = CONTACT_FIELD_KEYS.filter((key) => updates[key] !== undefined);
+    if (keysToUpdate.length > 0) {
+      await this.highlightSelectors(keysToUpdate.map((key) => SELECTORS.fields[key]));
+
+      for (const key of keysToUpdate) {
+        if (signal?.aborted) {
+          throw new DOMException('Field update cancelled', 'AbortError');
+        }
+        const value = updates[key] ?? '';
+        const locator = page.locator(SELECTORS.fields[key]).first();
+        await locator.waitFor({ state: 'visible', timeout: 10000 });
+        await locator.fill(value);
+        await locator.dispatchEvent('input');
+        await locator.dispatchEvent('change');
+        await locator.dispatchEvent('blur');
+      }
+    }
+
+    return {
+      updatedKeys: keysToUpdate,
+      formState: await this.readFormState(),
+      currentView,
+    };
+  }
+
+  async readFormState(): Promise<FormState> {
+    const page = await this.ensurePage();
+    if (await this.isFormInputVisible(page)) {
+      return page.evaluate((fieldSelectors) => {
+        const firstNameEl = document.querySelector(fieldSelectors.firstName) as
+          | HTMLInputElement
+          | null;
+        const lastNameEl = document.querySelector(fieldSelectors.lastName) as
+          | HTMLInputElement
+          | null;
+        const emailEl = document.querySelector(fieldSelectors.email) as
+          | HTMLInputElement
+          | null;
+        const phoneEl = document.querySelector(fieldSelectors.phone) as
+          | HTMLInputElement
+          | null;
+        const descEl = document.querySelector(fieldSelectors.description) as
+          | HTMLTextAreaElement
+          | null;
+        return {
+          firstName: firstNameEl?.value ?? '',
+          lastName: lastNameEl?.value ?? '',
+          email: emailEl?.value ?? '',
+          phone: phoneEl?.value ?? '',
+          description: descEl?.value ?? '',
+        };
+      }, SELECTORS.fields);
+    }
+
+    if (SAVED_CONTACT_URL_RE.test(page.url())) {
+      return page.evaluate((viewSelectors) => {
+        const nameRaw =
+          (document.querySelector(viewSelectors.name) as HTMLElement | null)?.innerText?.trim() ??
+          '';
+        const fullName = nameRaw === 'None' ? '' : nameRaw;
+        const spaceIdx = fullName.indexOf(' ');
+        const firstName = spaceIdx > 0 ? fullName.slice(0, spaceIdx).trim() : '';
+        const lastName = spaceIdx > 0 ? fullName.slice(spaceIdx + 1).trim() : fullName;
+
+        const emailRaw =
+          (document.querySelector(viewSelectors.email) as HTMLElement | null)?.innerText?.trim() ??
+          '';
+        const phoneRaw =
+          (document.querySelector(viewSelectors.phone) as HTMLElement | null)?.innerText?.trim() ??
+          '';
+        const descRaw =
+          (
+            document.querySelector(viewSelectors.description) as HTMLElement | null
+          )?.innerText?.trim() ?? '';
+
+        const cleanPhone = phoneRaw === 'None' ? '' : phoneRaw;
+        const phone = cleanPhone.replace(/\s+(?:Mobile|Office|Home|Fax|Other)$/i, '').trim();
+
+        return {
+          firstName,
+          lastName,
+          email: emailRaw === 'None' ? '' : emailRaw,
+          phone,
+          description: descRaw === 'None' ? '' : descRaw,
+        };
+      }, SELECTORS.viewFields);
+    }
+
+    return createEmptyFormState();
+  }
+
+  async saveContact(forceDuplicate: boolean): Promise<SaveContactResult> {
+    const page = await this.ensurePage();
+    await this.ensureLoggedIn(page);
+
+    const modalSave = page.locator(SELECTORS.duplicateModalSave).first();
+    if (forceDuplicate && (await modalSave.isVisible().catch(() => false))) {
+      await this.highlightSelectors([SELECTORS.duplicateModalSave]);
+      await modalSave.click();
+    } else {
+      await this.dismissModalIfOpen();
+      await this.highlightSelectors([SELECTORS.saveButton]);
+      await page.locator(SELECTORS.saveButton).first().click();
+    }
+
+    const outcome = await Promise.race([
+      page
+        .waitForURL(SAVED_CONTACT_URL_RE, { timeout: 15000 })
+        .then(() => 'saved' as const),
+      modalSave.waitFor({ state: 'visible', timeout: 15000 }).then(() => 'duplicate' as const),
+      page
+        .locator(SELECTORS.validationError)
+        .first()
+        .waitFor({ state: 'visible', timeout: 15000 })
+        .then(() => 'error' as const),
+    ]);
+
+    if (outcome === 'duplicate') {
+      return {
+        status: 'duplicate_warning',
+        message:
+          'EspoCRM flagged a potential duplicate contact. Ask the user whether to save anyway or edit/cancel.',
+      };
+    }
+
+    if (outcome === 'error') {
+      const reason =
+        (await page
+          .locator(SELECTORS.validationError)
+          .first()
+          .innerText()
+          .catch(() => 'Validation error while saving contact.')) ||
+        'Validation error while saving contact.';
+      return {
+        status: 'validation_error',
+        reason: reason.trim(),
+        formState: await this.readFormState(),
+      };
+    }
+
+    const recordUrl = page.url();
+    const match = recordUrl.match(SAVED_CONTACT_URL_RE);
+    return {
+      status: 'saved',
+      recordId: match ? match[1] : '',
+      recordUrl,
+      savedContact: await this.readFormState(),
+    };
+  }
+
+  async cancelContact(): Promise<CancelContactResult> {
+    const page = await this.ensurePage();
+    await this.ensureLoggedIn(page);
+    await this.dismissModalIfOpen();
+
+    const cancelBtn = page.locator(SELECTORS.cancelButton).first();
+    if (await cancelBtn.isVisible().catch(() => false)) {
+      await this.highlightSelectors([SELECTORS.cancelButton]);
+      await cancelBtn.click();
+
+      const confirmBtn = page.locator(SELECTORS.modalConfirm).first();
+      const confirmedModal = await confirmBtn
+        .waitFor({ state: 'visible', timeout: 600 })
+        .then(() => true)
+        .catch(() => false);
+      if (confirmedModal) {
+        await confirmBtn.click();
+      }
+
+      await page
+        .locator(SELECTORS.fields.firstName)
+        .first()
+        .waitFor({ state: 'hidden', timeout: 5000 })
+        .catch(() => undefined);
+    }
+
+    const url = page.url();
+    const currentView: CurrentView = url.includes('#Contact/create')
+      ? 'Contact/create'
+      : EDIT_CONTACT_URL_RE.test(url)
+        ? 'Contact/edit'
+        : SAVED_CONTACT_URL_RE.test(url)
+          ? 'Contact/view'
+          : 'other';
+
+    return {
+      status: 'cancelled',
+      currentView,
+      formState: await this.readFormState(),
+    };
+  }
+
+  async addStreamNote(note: string): Promise<AddStreamNoteResult> {
+    const page = await this.ensurePage();
+    if (!SAVED_CONTACT_URL_RE.test(page.url())) {
+      throw new Error(
+        'Cannot post a Stream note because no saved Contact detail view is currently open.',
+      );
+    }
+
+    const noteInput = page.locator(SELECTORS.streamNoteInput).first();
+    if (!(await noteInput.isVisible().catch(() => false))) {
+      await this.highlightSelectors([SELECTORS.streamTabButton]);
+      await page.locator(SELECTORS.streamTabButton).first().click();
+    }
+
+    await noteInput.waitFor({ state: 'visible', timeout: 15000 });
+    await this.highlightSelectors([SELECTORS.streamNoteInput]);
+    await noteInput.click();
+    await noteInput.fill(note);
+    await noteInput.dispatchEvent('input');
+
+    const postBtn = page.locator(SELECTORS.streamPostButton).first();
+    await postBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await this.highlightSelectors([SELECTORS.streamPostButton]);
+    await postBtn.click();
+
+    await page.waitForFunction(
+      (sel) => {
+        const el = document.querySelector(sel) as HTMLTextAreaElement | null;
+        return !el || el.value.trim() === '';
+      },
+      SELECTORS.streamNoteInput,
+      { timeout: 10000 },
+    );
+
+    return { status: 'posted', note };
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.highlightTimer) {
+      clearTimeout(this.highlightTimer);
+      this.highlightTimer = null;
+    }
+
+    if (this.cdp) {
+      await this.cdp.send('Page.stopScreencast').catch(() => undefined);
+      await this.cdp.detach().catch(() => undefined);
+      this.cdp = null;
+    }
+
+    if (this.page && !this.page.isClosed()) {
+      await this.page.close().catch(() => undefined);
+    }
+    this.page = null;
+
+    if (this.context) {
+      await this.context.close().catch(() => undefined);
+      this.context = null;
+    }
+  }
+}

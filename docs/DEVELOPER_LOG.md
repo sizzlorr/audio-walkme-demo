@@ -1,0 +1,158 @@
+# Developer Log
+
+Ongoing record of technical concerns, architectural trade-offs, suggestions, and improvement ideas surfaced while planning and executing [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+
+---
+
+## Entry 0 — Initial Environment & Pre-Implementation Findings (2026-11-26)
+
+### Observations & Concerns
+1. **Node Version Mismatch in Default Shell:**
+   * Current shell `node -v` is `v18.19.1`, whereas [`SPEC.md`](SPEC.md) and [`../AGENT.md`](../AGENT.md) require **Node.js v22+**. Node `v22.22.3` is already installed under `nvm` (`~/.nvm/versions/node/v22.22.3`).
+   * **Action:** Add `.nvmrc` (`22`) in Step 1 and run all commands under Node 22.
+2. **`../.gitignore` Missing Sensitive & Build Paths:**
+   * Current [`../.gitignore`](../.gitignore) omits `.env` and `/dist` (it only lists `/out-tsc`).
+   * **Action:** Update `../.gitignore` in Step 1 before any `.env` or build output is created.
+3. **TypeScript `^6.0.3` & ESM Compatibility:**
+   * [`../package.json`](../package.json) currently specifies `"typescript": "^6.0.3"` with placeholder [`src/index.ts`](src/index.ts) and legacy [`../tsconfig.json`](../tsconfig.json) (`es2016` / `commonjs`).
+   * **Concern:** Verify during Step 1 that `tsx`, `@google/genai`, `express`, and `ws` type definitions compile cleanly under TypeScript `^6.0.3` with `NodeNext`.
+4. **Missing `.env` / `GEMINI_API_KEY`:**
+   * No `.env` file currently exists in the repository. Steps 1–9 can be fully built and tested via unit tests (`node:test`) and Playwright smoke tests without a key, but Steps 10–12 live Gemini Live checks require `GEMINI_API_KEY`.
+5. **Public Demo Volatility (`demo.us.espocrm.com`):**
+   * Because the EspoCRM demo resets periodically and is shared with other visitors, smoke tests should generate unique synthetic suffixes (e.g., timestamped names/emails) so duplicate warnings are deterministic when testing duplicate handling vs. clean creation.
+
+### Suggestions & Ways to Improve
+1. **Use Dedicated `/ws/voice` and `/ws/screen` Endpoints (Recommended):**
+   * Splitting audio/control and CDP JPEG frames onto separate WebSocket paths eliminates head-of-line blocking when large frames burst and avoids custom 1-byte binary multiplexing overhead on the client.
+2. **Decouple `normalizer.ts` and `actions.ts` Early:**
+   * Validating selectors in Step 4 (`smoke-crm.ts`) before building the full server and UI prevents discovering EspoCRM DOM changes late in the build.
+3. **Future Improvement (Post-MVP):**
+   * If moving beyond a local demo, consider a pool of pre-warmed `BrowserContext`s in `SessionManager` and optional token-based WS auth alongside `Origin` checks.
+
+---
+
+## Step 1 — Repo Foundation & Tooling Hygiene (2026-11-26)
+### Concerns / Risks Observed
+- **`npm install` under sandbox:** Registry access requires running outside the sandbox (`BypassSandbox: true`); local builds, tests, and `tsc` stay sandboxed.
+- **Express v5 & `@google/genai@1.52.0` + TS 6.0.3:** Newly installed Express `5.3.0`, `@google/genai` `1.52.0`, and TypeScript `6.0.3` have minor API/type differences from older v4/v5 releases; inspect `@google/genai` `.d.ts` files before implementing Step 8.
+### Suggestions / Improvements
+- Keep `tsx --test tests/*.test.ts` for fast TS unit test execution using Node's native `node:test` runner without requiring a separate test compilation step.
+
+---
+
+## Step 2 — Pure Normalizer & Unit Tests (2026-11-26)
+### Concerns / Risks Observed
+- **Spoken number words inside extensions or non-US phone numbers:** Current phone normalization formats 7-digit, 10-digit, 11-digit (`1-...`), and `+` E.164 numbers cleanly, while assuming numeric extension digits after `ext`/`extension` (spoken words before `ext` are converted, e.g., `four two` works if converted before regex extraction).
+### Suggestions / Improvements
+- Future improvement: if international non-US spacing is desired, `libphonenumber-js` could be considered later, though current pure regex formatting keeps dependencies at zero per the Lightweight pillar.
+
+---
+
+## Step 3 — Core Types, Validators & Action Mutex (2026-11-26)
+### Concerns / Risks Observed
+- **TypeScript `6.0.3` Default `types` Behavior:** TypeScript 6 no longer auto-includes `@types/node` globals (`Buffer`) unless `"types": ["node"]` is explicitly listed in `../tsconfig.json`.
+- **Aborted Waiters in Async Mutexes:** Releasing a waiter's own `finally` gate immediately upon `AbortSignal` can let a subsequent waiter overlap an active task; chaining `Promise.all([previous, currentDone])` prevented that race.
+### Suggestions / Improvements
+- Keep `AsyncMutex` abort checks strictly pre-execution (between wait completion and `fn()`), while active Playwright calls finish cleanly or check `signal.aborted` between discrete field operations.
+
+---
+
+## Step 4 — EspoCRM Selectors & Live Selector Smoke Test (2026-11-26)
+### Concerns / Risks Observed
+- **Live EspoCRM DOM Diverged from Initial Spec in 3 Places:**
+  1. `input[data-name="title"]` does not exist on `demo.us.espocrm.com/#Contact/create` (`firstName`, `lastName`, `email`, `phone`, and `description` are present; job title can be captured in `description`).
+  2. Inside `div[data-name="phoneNumber"]`, the first `input[type="text"]` is the selectize phone-type dropdown (`Mobile`/`Office`), NOT the phone number field; targeting `div[data-name="phoneNumber"] input.phone-number` is mandatory.
+  3. On `#Contact/view/<id>`, `.panel-stream` is initially `tab-hidden` (`data-tab="1"`), so `button[data-tab="1"]` must be clicked before `textarea[data-name="post"]` becomes visible, and `.panel-stream button.post` starts `.disabled` until an `input` event fires.
+### Suggestions / Improvements
+- Early live smoke verification in Step 4 caught all three selectors before building `browser.ts`, `actions.ts`, or `prompt.ts`. Keep `npm run smoke` as a mandatory check before any demo run.
+
+---
+
+## Step 5 — Playwright Browser Controller & CDP Screencast (2026-11-26)
+### Concerns / Risks Observed
+- **`tsx` / esbuild `keepNames` Inside `page.evaluate()`:** Declaring named inner helper functions inside `page.evaluate(() => { const fn = ... })` causes esbuild to emit `__name(fn, ...)` which throws `ReferenceError: __name is not defined` in the browser page context.
+### Suggestions / Improvements
+- Keep all `page.evaluate()` callbacks free of inner named function expressions so both `tsx` (dev) and `tsc` (prod) behave identically.
+
+---
+
+## Step 6 — CRM Tool Actions & Mocked Unit Tests (2026-11-26)
+### Concerns / Risks Observed
+- **Cancellation Boundary Timing:** `cancelCalls(ids)` immediately aborts queued tasks before execution; if a Playwright tool call has already started its final Save click, letting the single in-flight click settle or aborting between field writes avoids leaving half-submitted modals.
+### Suggestions / Improvements
+- Injecting `CrmController` made the entire CRM orchestration layer testable in ~35 ms with zero browser overhead.
+
+---
+
+## Step 7 — Agent System Prompt & Tool Declarations (2026-11-26)
+### Concerns / Risks Observed
+- **Model Audio Context & Spoken Job Titles:** Since `demo.us.espocrm.com` Contact has no `title` input, Rule 3 explicitly guides the LLM to place spoken job titles into `description` rather than failing or dropping them.
+### Suggestions / Improvements
+- Schema parity tests (`../tests/prompt.test.ts`) guard against prompt/validator drift whenever fields change.
+
+---
+
+## Step 8 — Gemini Live Session Adapter (2026-11-26)
+### Concerns / Risks Observed
+- **`ttfaMs` Turn Boundary Accuracy:** Server-side VAD controls when user speech ends; `turnStartMs` tracks `inputTranscription.finished` (falling back to latest `inputTranscription` chunk or `sendToolResponses`/`sendTextTurn`) so `ttfaMs` stays meaningful for both voice and text turns.
+### Suggestions / Improvements
+- Filtering `cancelledToolCallIds` inside `GeminiLiveSession.sendToolResponses` in addition to `CrmActionRunner` provides defense-in-depth against sending responses for cancelled calls.
+
+---
+
+## Step 9 — Session Manager & Express/WS Bridge Server (2026-11-26)
+### Concerns / Risks Observed
+- **Sandbox Loopback Socket Restriction:** Binding/connecting to `127.0.0.1` inside `../tests/server.test.ts` fails with `EPERM` inside the sandbox and must run outside the sandbox (`BypassSandbox: true`).
+### Suggestions / Improvements
+- Passing `publicDir` / `resolvePublicDir()` handles both `tsx src/server.ts` and `node dist/server.js` cleanly without needing an extra asset-copy step during `npm run build`.
+
+---
+
+## Step 10 — Frontend Shell, Live Canvas, Inspector & Text Fallback (2026-11-26)
+### Concerns / Risks Observed
+- **Gemini Live Incremental Transcriptions:** `inputTranscription` and `outputTranscription` chunks arrive incrementally during a turn; appending deltas into the active turn bubble until `isFinal` prevents earlier words from being overwritten.
+### Suggestions / Improvements
+- Calling `bitmap.close()` immediately after `drawImage` on `<canvas>` keeps browser GPU memory flat during high-FPS CDP screencasts.
+
+---
+
+## Step 11 — Frontend AudioWorklet Capture & Interruptible Playback (2026-11-26)
+### Concerns / Risks Observed
+- **Live Voice E2E Coverage:** No `GEMINI_API_KEY` is present in `.env` during automated implementation; Gemini Live audio + barge-in has been verified via mocked SDK/WS tests and syntax/build checks, while live microphone + Gemini Live audio requires adding `GEMINI_API_KEY` to `.env`.
+### Suggestions / Improvements
+- Keeping `captureCtx` at the device's native sample rate while resampling inside `pcm-processor.js` avoids disabling hardware echo cancellation on macOS/Chrome.
+
+---
+
+## Step 12 — README & Final Acceptance Verification (2026-11-26)
+### Concerns / Risks Observed
+- **Live Gemini Session Verification Pending API Key:** All code paths are type-checked, built, unit/integration tested with mocks, and live-tested against `demo.us.espocrm.com`. Running a live voice/text session through `gemini-3.8-live` requires creating `.env` with `GEMINI_API_KEY`.
+### Suggestions / Improvements
+- If deploying beyond `127.0.0.1` later, add per-client auth tokens on `/ws/voice` and `/ws/screen` and configure `MAX_SESSIONS` appropriately for Chromium memory limits.
+
+---
+
+## Bugfix — `about:blank` Viewport on Session Start (2026-11-26)
+### Concerns / Risks Observed
+- Starting CDP `Page.startScreencast` on a freshly created Playwright `Page` streamed `about:blank` until the user triggered `navigate_to_create_contact`, leaving the viewport blank on initial connect.
+### Suggestions / Improvements
+- Navigating and logging in eagerly inside `startScreencast()` plus caching the latest frame in `Session` guarantees EspoCRM renders immediately when a session starts.
+
+---
+
+## Bugfix — Transcript Merging & Missing `cancel_contact` Tool (2026-11-26)
+### Concerns / Risks Observed
+- **Gemini Live Transcriptions Without `finished: true`:** Gemini Live frequently omits `finished: true` on `inputTranscription` / `outputTranscription` chunks across turns, which caused every user and assistant turn to merge into the first two bubbles.
+- **LLM Hallucination When a Requested Action Lacks a Tool:** Without an explicit `cancel_contact` tool, asking to cancel caused the model to claim it cleared the form without calling any tool.
+### Suggestions / Improvements
+- Always finalize active transcript bubbles defensively on role switch, `toolCall`, `turnComplete`, `generationComplete`, and `interrupted` rather than relying solely on `Transcription.finished`.
+
+---
+
+<!-- Template for subsequent steps:
+## Step N — <Title> (YYYY-MM-DD)
+### Concerns / Risks Observed
+- ...
+### Suggestions / Improvements
+- ...
+-->

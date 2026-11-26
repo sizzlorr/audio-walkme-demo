@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EspoCRM Voice-Driven Browser Agent</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <div>
+            <h1>EspoCRM Voice Agent</h1>
+            <p class="subtitle">Live Contact Creation Walkthrough</p>
+          </div>
+          <span id="statusBadge" class="status-pill status-idle">idle</span>
+        </header>
+
+        <div class="pii-banner" role="note">
+          Public EspoCRM demo — use synthetic test data only (no real PII).
+        </div>
+
+        <div id="errorBanner" class="error-banner hidden" role="alert">
+          <span id="errorText"></span>
+          <button id="reconnectBtn" type="button" class="btn btn-sm">Reconnect</button>
+        </div>
+
+        <section class="controls-card">
+          <div class="button-row">
+            <button id="sessionBtn" type="button" class="btn btn-primary">Start Voice Session</button>
+            <button id="muteBtn" type="button" class="btn btn-secondary" disabled>Mute Mic</button>
+          </div>
+
+          <div class="meter-row">
+            <span class="meter-label">Mic</span>
+            <div class="meter-track">
+              <div id="micLevelBar" class="meter-fill"></div>
+            </div>
+          </div>
+
+          <form id="textForm" class="text-fallback-form">
+            <input
+              id="textInput"
+              type="text"
+              placeholder="Text fallback (type & press Enter)..."
+              maxlength="2000"
+              autocomplete="off"
+            />
+            <button id="sendTextBtn" type="submit" class="btn btn-secondary">Send</button>
+          </form>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-header">
+            <h2>Live Inspector</h2>
+            <div class="metrics-row">
+              <span class="metric-badge">TTFA: <strong id="ttfaBadge">—</strong></span>
+              <span class="metric-badge">Barge-Ins: <strong id="bargeInBadge">0</strong></span>
+            </div>
+          </div>
+
+          <div class="slots-grid" id="slotsContainer">
+            <div class="slot-pill" data-slot="firstName">
+              <span class="slot-key">firstName</span>
+              <span class="slot-val">—</span>
+            </div>
+            <div class="slot-pill" data-slot="lastName">
+              <span class="slot-key">lastName</span>
+              <span class="slot-val">—</span>
+            </div>
+            <div class="slot-pill" data-slot="email">
+              <span class="slot-key">email</span>
+              <span class="slot-val">—</span>
+            </div>
+            <div class="slot-pill" data-slot="phone">
+              <span class="slot-key">phone</span>
+              <span class="slot-val">—</span>
+            </div>
+            <div class="slot-pill slot-wide" data-slot="description">
+              <span class="slot-key">description</span>
+              <span class="slot-val">—</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="inspector-section">
+          <h2>Tool Execution Log</h2>
+          <ul id="toolLog" class="tool-log"></ul>
+        </section>
+
+        <section class="inspector-section transcript-section">
+          <h2>Transcript</h2>
+          <div id="transcriptLog" class="transcript-log"></div>
+        </section>
+      </aside>
+
+      <main class="viewport">
+        <header class="url-bar">
+          <span id="liveDot" class="live-dot"></span>
+          <span id="crmUrlText" class="url-text">https://demo.us.espocrm.com/</span>
+        </header>
+        <div class="canvas-stage">
+          <canvas id="crmCanvas" width="1280" height="800"></canvas>
+          <div id="canvasOverlay" class="canvas-overlay">
+            Click <strong>Start Voice Session</strong> or send a text command to launch EspoCRM.
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

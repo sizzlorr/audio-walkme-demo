@@ -1,0 +1,79 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isAllowedEspoUrl,
+  isAllowedWsOrigin,
+  validateAddStreamNoteArgs,
+  validateClientWsMessage,
+  validateSaveContactArgs,
+  validateUpdateContactArgs,
+} from '../src/utils/validation.js';
+
+describe('tool argument validators', () => {
+  it('validates update_contact_fields allowlist and length bounds', () => {
+    const ok = validateUpdateContactArgs({ firstName: 'Sarah', description: '' });
+    assert.deepEqual(ok, { ok: true, value: { firstName: 'Sarah', description: '' } });
+
+    const unknown = validateUpdateContactArgs({ admin: 'true' });
+    assert.equal(unknown.ok, false);
+
+    const nonString = validateUpdateContactArgs({ firstName: 123 });
+    assert.equal(nonString.ok, false);
+
+    const tooLong = validateUpdateContactArgs({ firstName: 'a'.repeat(121) });
+    assert.equal(tooLong.ok, false);
+  });
+
+  it('validates save_contact args', () => {
+    assert.deepEqual(validateSaveContactArgs(undefined), {
+      ok: true,
+      value: { forceDuplicate: false },
+    });
+    assert.deepEqual(validateSaveContactArgs({ forceDuplicate: true }), {
+      ok: true,
+      value: { forceDuplicate: true },
+    });
+    assert.equal(validateSaveContactArgs({ forceDuplicate: 'yes' }).ok, false);
+    assert.equal(validateSaveContactArgs({ extra: 1 }).ok, false);
+  });
+
+  it('validates add_stream_note args', () => {
+    assert.deepEqual(validateAddStreamNoteArgs({ note: '  Intro call Monday  ' }), {
+      ok: true,
+      value: { note: 'Intro call Monday' },
+    });
+    assert.equal(validateAddStreamNoteArgs({ note: '   ' }).ok, false);
+    assert.equal(validateAddStreamNoteArgs({}).ok, false);
+  });
+});
+
+describe('WebSocket & URL security validators', () => {
+  it('validates client WS JSON messages', () => {
+    assert.deepEqual(validateClientWsMessage('{"type":"start"}'), {
+      ok: true,
+      value: { type: 'start' },
+    });
+    assert.deepEqual(validateClientWsMessage('{"type":"text_input","text":"  Hello "}'), {
+      ok: true,
+      value: { type: 'text_input', text: 'Hello' },
+    });
+    assert.equal(validateClientWsMessage('not-json').ok, false);
+    assert.equal(validateClientWsMessage('{"type":"text_input","text":""}').ok, false);
+    assert.equal(validateClientWsMessage('{"type":"eval","code":"1"}').ok, false);
+  });
+
+  it('enforces demo.us.espocrm.com HTTPS URL boundary', () => {
+    assert.equal(isAllowedEspoUrl('https://demo.us.espocrm.com/#Contact/create'), true);
+    assert.equal(isAllowedEspoUrl('http://demo.us.espocrm.com/'), false);
+    assert.equal(isAllowedEspoUrl('https://evil.example.com/'), false);
+    assert.equal(isAllowedEspoUrl('javascript:alert(1)'), false);
+  });
+
+  it('validates local WebSocket origins strictly', () => {
+    assert.equal(isAllowedWsOrigin('http://localhost:3000', 3000), true);
+    assert.equal(isAllowedWsOrigin('http://127.0.0.1:3000', 3000), true);
+    assert.equal(isAllowedWsOrigin('http://localhost:9999', 3000), false);
+    assert.equal(isAllowedWsOrigin('https://evil.example.com', 3000), false);
+    assert.equal(isAllowedWsOrigin(undefined, 3000), false);
+  });
+});
