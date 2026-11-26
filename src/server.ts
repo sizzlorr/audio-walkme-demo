@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { PlaywrightCrmController, closeSharedBrowser } from './crm/browser.js';
@@ -16,9 +15,10 @@ const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function resolvePublicDir(explicitDir?: string): string {
   if (explicitDir) return explicitDir;
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const currentDir = import.meta.dirname;
+  const defaultPublic = path.resolve(currentDir, 'public');
   const candidates = [
-    path.resolve(currentDir, 'public'),
+    defaultPublic,
     path.resolve(currentDir, '../src/public'),
     path.resolve(process.cwd(), 'src/public'),
   ];
@@ -27,7 +27,7 @@ export function resolvePublicDir(explicitDir?: string): string {
       return candidate;
     }
   }
-  return candidates[0];
+  return defaultPublic;
 }
 
 export interface AppServerOptions {
@@ -138,9 +138,9 @@ export async function createAppServer(options: AppServerOptions = {}): Promise<R
   };
 }
 
+const entryArg = process.argv[1];
 const isMainModule =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  entryArg !== undefined && path.resolve(entryArg) === import.meta.filename;
 
 if (isMainModule) {
   createAppServer()

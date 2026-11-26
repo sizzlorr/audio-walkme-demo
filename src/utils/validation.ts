@@ -11,6 +11,19 @@ const ALLOWED_FIELD_SET = new Set<string>(CONTACT_FIELD_KEYS);
 const MAX_SHORT_FIELD_LEN = 120;
 const MAX_LONG_FIELD_LEN = 2000;
 const MAX_WS_JSON_BYTES = 8192;
+const ENGLISH_ASCII_RE = /^[\x20-\x7E\r\n\t]*$/;
+
+export function sanitizeEnglishPunctuation(value: string): string {
+  return value
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u00A0/g, ' ');
+}
+
+export function isEnglishAscii(value: string): boolean {
+  return ENGLISH_ASCII_RE.test(value);
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -29,11 +42,18 @@ export function validateUpdateContactArgs(raw: unknown): ValidationResult<Contac
     if (typeof val !== 'string') {
       return { ok: false, error: `Field "${key}" must be a string.` };
     }
+    const clean = sanitizeEnglishPunctuation(val);
+    if (!isEnglishAscii(clean)) {
+      return {
+        ok: false,
+        error: `Field "${key}" must contain English (ASCII) characters only.`,
+      };
+    }
     const maxLen = key === 'description' ? MAX_LONG_FIELD_LEN : MAX_SHORT_FIELD_LEN;
-    if (val.length > maxLen) {
+    if (clean.length > maxLen) {
       return { ok: false, error: `Field "${key}" exceeds maximum length of ${maxLen}.` };
     }
-    out[key as ContactFieldKey] = val;
+    out[key as ContactFieldKey] = clean;
   }
 
   return { ok: true, value: out };
@@ -77,9 +97,12 @@ export function validateAddStreamNoteArgs(raw: unknown): ValidationResult<{ note
     return { ok: false, error: '"note" must be a string.' };
   }
 
-  const trimmed = raw.note.trim();
+  const trimmed = sanitizeEnglishPunctuation(raw.note).trim();
   if (!trimmed) {
     return { ok: false, error: '"note" must not be empty.' };
+  }
+  if (!isEnglishAscii(trimmed)) {
+    return { ok: false, error: '"note" must contain English (ASCII) characters only.' };
   }
   if (trimmed.length > MAX_LONG_FIELD_LEN) {
     return { ok: false, error: `"note" exceeds maximum length of ${MAX_LONG_FIELD_LEN}.` };
@@ -113,9 +136,12 @@ export function validateClientWsMessage(rawText: string): ValidationResult<Clien
       if (typeof parsed.text !== 'string') {
         return { ok: false, error: '"text" must be a string.' };
       }
-      const trimmed = parsed.text.trim();
+      const trimmed = sanitizeEnglishPunctuation(parsed.text).trim();
       if (!trimmed) {
         return { ok: false, error: '"text" must not be empty.' };
+      }
+      if (!isEnglishAscii(trimmed)) {
+        return { ok: false, error: 'Only English (ASCII) text is supported.' };
       }
       if (trimmed.length > MAX_LONG_FIELD_LEN) {
         return { ok: false, error: `"text" exceeds maximum length of ${MAX_LONG_FIELD_LEN}.` };

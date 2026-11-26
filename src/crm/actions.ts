@@ -33,6 +33,13 @@ export class CrmActionRunner {
     }
   }
 
+  cancelAll(): void {
+    for (const [id, controller] of this.pendingControllers) {
+      this.cancelledIds.add(id);
+      controller.abort();
+    }
+  }
+
   async executeToolCall(call: ToolCallRequest): Promise<ToolExecutionOutcome> {
     if (this.cancelledIds.has(call.id)) {
       this.emit({

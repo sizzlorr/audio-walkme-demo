@@ -77,7 +77,7 @@ export function normalizePhone(raw: string): string {
 
   let ext = '';
   const extMatch = working.match(/\b(?:extension|ext\.?|x)\s*([0-9]+)\b/i);
-  if (extMatch) {
+  if (extMatch?.[1]) {
     ext = extMatch[1];
     working = working.slice(0, extMatch.index).trim();
   }

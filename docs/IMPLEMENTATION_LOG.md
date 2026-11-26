@@ -282,6 +282,35 @@ Chronological record of completed steps from [`IMPLEMENTATION_PLAN.md`](IMPLEMEN
 
 ---
 
+## Code Modernization & Repo Hygiene Pass (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../tsconfig.json`](../tsconfig.json), [`docs/SPEC.md`](SPEC.md) — Upgraded target to `ES2024` and enabled `verbatimModuleSyntax`, `noUncheckedIndexedAccess`, `noUnusedLocals`, and `noUnusedParameters`.
+  - [`../src/server.ts`](../src/server.ts) — Replaced `fileURLToPath(import.meta.url)` with Node 22 `import.meta.dirname` and `import.meta.filename`.
+  - [`../src/utils/mutex.ts`](../src/utils/mutex.ts) — Adopted `Promise.withResolvers<void>()`.
+  - [`../src/crm/browser.ts`](../src/crm/browser.ts), [`../src/crm/actions.ts`](../src/crm/actions.ts), [`../src/session.ts`](../src/session.ts), [`../src/voice/gemini-live.ts`](../src/voice/gemini-live.ts) — Used `delay` from `node:timers/promises` with `AbortSignal`, added `cancelAll()`, replaced numeric `readyState` literals with `WebSocket.OPEN`, replaced double cast with `Pick<SdkLiveSession, ...>`, and added `[Symbol.asyncDispose]`.
+  - [`../src/crm/normalizer.ts`](../src/crm/normalizer.ts) — Tightened regex capture access for `noUncheckedIndexedAccess`.
+  - [`../.gitignore`](../.gitignore), [`../tests/prompt.test.ts`](../tests/prompt.test.ts) — Added `.idea/` to `.gitignore`, unstaged `.idea/` from git index, and updated prompt test title to 5 tools.
+- **Verification:**
+  - `npm run typecheck` + `npm run build`: exited 0.
+  - `npm test`: **32/32 tests passed** (12 suites, 0 failures).
+  - `git status --short`: confirmed `.idea/` and `.env` are untracked/ignored.
+
+---
+
+## Language Constraint — English-Only Recognition & Typing (2026-11-26)
+- **Status:** Done
+- **Files Changed:**
+  - [`../src/voice/gemini-live.ts`](../src/voice/gemini-live.ts) — Set `languageCodes: ['en-US']` on `inputAudioTranscription`/`outputAudioTranscription` and `speechConfig: { languageCode: 'en-US' }`.
+  - [`../src/voice/prompt.ts`](../src/voice/prompt.ts), [`docs/SPEC.md`](SPEC.md) — Updated Rule 1 to require English-only recognition, responses, and English ASCII tool inputs.
+  - [`../src/utils/validation.ts`](../src/utils/validation.ts) — Added `sanitizeEnglishPunctuation()` and strict `isEnglishAscii()` validation on contact fields, stream notes, and text fallback messages.
+  - [`../tests/gemini-live.test.ts`](../tests/gemini-live.test.ts), [`../tests/validation.test.ts`](../tests/validation.test.ts) — Added tests verifying `en-US` Live config hints, smart-punctuation sanitization, and rejection of non-English characters.
+- **Verification:**
+  - `npm run typecheck` + `npm run build`: exited 0.
+  - `npm test`: verified passing.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 - **Status:** Done | Blocked

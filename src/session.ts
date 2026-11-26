@@ -1,4 +1,4 @@
-import type { WebSocket } from 'ws';
+import { WebSocket } from 'ws';
 import { CrmActionRunner } from './crm/actions.js';
 import {
   createEmptyFormState,
@@ -18,7 +18,6 @@ export class Session {
   private readonly crm: CrmController;
   private readonly voice: VoiceSession;
   private readonly actions: CrmActionRunner;
-  private readonly abortController = new AbortController();
   private readonly onDisposed: (id: string) => void;
   private readonly idleTimeoutMs: number;
   private voiceWs: WebSocket | null = null;
@@ -69,7 +68,11 @@ export class Session {
       return;
     }
 
-    if (this.voiceWs && this.voiceWs !== ws && this.voiceWs.readyState <= 1) {
+    if (
+      this.voiceWs &&
+      this.voiceWs !== ws &&
+      this.voiceWs.readyState <= WebSocket.OPEN
+    ) {
       this.voiceWs.close(1000, 'Replaced by new connection');
     }
 
@@ -138,12 +141,20 @@ export class Session {
       return;
     }
 
-    if (this.screenWs && this.screenWs !== ws && this.screenWs.readyState <= 1) {
+    if (
+      this.screenWs &&
+      this.screenWs !== ws &&
+      this.screenWs.readyState <= WebSocket.OPEN
+    ) {
       this.screenWs.close(1000, 'Replaced by new connection');
     }
 
     this.screenWs = ws;
-    if (this.lastFrame && ws.readyState === 1 && ws.bufferedAmount <= SCREEN_BACKPRESSURE_BYTES) {
+    if (
+      this.lastFrame &&
+      ws.readyState === WebSocket.OPEN &&
+      ws.bufferedAmount <= SCREEN_BACKPRESSURE_BYTES
+    ) {
       ws.send(this.lastFrame.jpeg, { binary: true });
     }
     ws.on('close', () => {
@@ -197,7 +208,7 @@ export class Session {
     }
 
     const ws = this.screenWs;
-    if (!ws || ws.readyState !== 1) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > SCREEN_BACKPRESSURE_BYTES) {
       return;
     }
@@ -211,7 +222,7 @@ export class Session {
     switch (event.type) {
       case 'audio': {
         const ws = this.voiceWs;
-        if (ws && ws.readyState === 1) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(event.pcm24k, { binary: true });
         }
         break;
@@ -264,14 +275,14 @@ export class Session {
 
   private sendVoiceEvent(event: ServerWsEvent): void {
     const ws = this.voiceWs;
-    if (!ws || ws.readyState !== 1) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify(event));
   }
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    this.abortController.abort();
+    this.actions.cancelAll();
 
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
@@ -287,15 +298,19 @@ export class Session {
 
     await Promise.allSettled([this.voice.dispose(), this.crm.dispose()]);
 
-    if (this.voiceWs && this.voiceWs.readyState <= 1) {
+    if (this.voiceWs && this.voiceWs.readyState <= WebSocket.OPEN) {
       this.voiceWs.close(1000, 'Session ended');
     }
-    if (this.screenWs && this.screenWs.readyState <= 1) {
+    if (this.screenWs && this.screenWs.readyState <= WebSocket.OPEN) {
       this.screenWs.close(1000, 'Session ended');
     }
     this.voiceWs = null;
     this.screenWs = null;
     this.onDisposed(this.id);
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.dispose();
   }
 }
 

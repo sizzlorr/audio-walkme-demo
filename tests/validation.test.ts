@@ -22,6 +22,12 @@ describe('tool argument validators', () => {
 
     const tooLong = validateUpdateContactArgs({ firstName: 'a'.repeat(121) });
     assert.equal(tooLong.ok, false);
+
+    const nonEnglish = validateUpdateContactArgs({ firstName: 'Іван' });
+    assert.equal(nonEnglish.ok, false);
+
+    const smartQuote = validateUpdateContactArgs({ lastName: 'O’Connor' });
+    assert.deepEqual(smartQuote, { ok: true, value: { lastName: "O'Connor" } });
   });
 
   it('validates save_contact args', () => {
@@ -43,6 +49,7 @@ describe('tool argument validators', () => {
       value: { note: 'Intro call Monday' },
     });
     assert.equal(validateAddStreamNoteArgs({ note: '   ' }).ok, false);
+    assert.equal(validateAddStreamNoteArgs({ note: 'Привіт' }).ok, false);
     assert.equal(validateAddStreamNoteArgs({}).ok, false);
   });
 });
@@ -59,6 +66,7 @@ describe('WebSocket & URL security validators', () => {
     });
     assert.equal(validateClientWsMessage('not-json').ok, false);
     assert.equal(validateClientWsMessage('{"type":"text_input","text":""}').ok, false);
+    assert.equal(validateClientWsMessage('{"type":"text_input","text":"Привіт"}').ok, false);
     assert.equal(validateClientWsMessage('{"type":"eval","code":"1"}').ok, false);
   });
 

@@ -11,23 +11,10 @@ import { SYSTEM_INSTRUCTION, TOOL_DECLARATIONS } from './prompt.js';
 
 export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
 
-export interface LiveSdkTransport {
-  sendRealtimeInput(params: {
-    audio?: { data: string; mimeType: string };
-  }): void;
-  sendClientContent(params: {
-    turns: Array<{ role: string; parts: Array<{ text: string }> }>;
-    turnComplete: boolean;
-  }): void;
-  sendToolResponse(params: {
-    functionResponses: Array<{
-      id: string;
-      name: string;
-      response: Record<string, unknown>;
-    }>;
-  }): void;
-  close(): void;
-}
+export type LiveSdkTransport = Pick<
+  SdkLiveSession,
+  'sendRealtimeInput' | 'sendClientContent' | 'sendToolResponse' | 'close'
+>;
 
 export type LiveConnectFn = (params: {
   model: string;
@@ -100,18 +87,18 @@ export class GeminiLiveSession implements VoiceSession {
           throw new Error('GEMINI_API_KEY is missing. Set it in .env before starting voice.');
         }
         const ai = new GoogleGenAI({ apiKey: key });
-        const session: SdkLiveSession = await ai.live.connect(params);
-        return session as unknown as LiveSdkTransport;
+        return ai.live.connect(params);
       });
 
     this.sdkSession = await connect({
       model: this.model,
       config: {
         responseModalities: [Modality.AUDIO],
+        speechConfig: { languageCode: 'en-US' },
         systemInstruction: SYSTEM_INSTRUCTION,
         tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
+        inputAudioTranscription: { languageCodes: ['en-US'] },
+        outputAudioTranscription: { languageCodes: ['en-US'] },
       },
       callbacks: {
         onopen: () => {},
@@ -303,5 +290,9 @@ export class GeminiLiveSession implements VoiceSession {
       }
     }
     this.listeners.clear();
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.dispose();
   }
 }

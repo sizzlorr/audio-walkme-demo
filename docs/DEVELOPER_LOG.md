@@ -189,6 +189,22 @@ Ongoing record of technical concerns, architectural trade-offs, suggestions, and
 
 ---
 
+## Code Modernization & Repo Hygiene Pass (2026-11-26)
+### Concerns / Risks Observed
+- **ES2025 vs. Node 22.22.3 Runtime Gap:** TypeScript `6.0.3` ships `lib.es2025`, but Node `v22.22.3` lacks `Promise.try` and `RegExp.escape` at runtime; keeping `"target": "ES2024"` guarantees 100% compile/runtime parity on Node 22.
+### Suggestions / Improvements
+- Enabling `verbatimModuleSyntax` + `noUncheckedIndexedAccess` + `[Symbol.asyncDispose]` aligns the codebase with current TypeScript 6 and Node 22 best practices.
+
+---
+
+## Language Constraint — English-Only Recognition & Typing (2026-11-26)
+### Concerns / Risks Observed
+- **Accent / Transcription Drift & Smart Quotes:** Even with `languageCodes: ['en-US']`, LLM/transcription outputs can include typographic apostrophes/dashes (`’`, `—`) or occasional non-ASCII glyphs.
+### Suggestions / Improvements
+- Sanitizing smart quotes/dashes to ASCII equivalents before enforcing `ENGLISH_ASCII_RE` avoids false rejections on valid English names like `O’Connor` while strictly blocking Cyrillic and other non-Latin scripts from being typed into EspoCRM.
+
+---
+
 <!-- Template for subsequent steps:
 ## Step N — <Title> (YYYY-MM-DD)
 ### Concerns / Risks Observed

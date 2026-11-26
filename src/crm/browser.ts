@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
 import {
   CONTACT_FIELD_KEYS,
@@ -229,7 +230,12 @@ export class PlaywrightCrmController implements CrmController {
     return 'Contact/create';
   }
 
-  private async animateCursorToSelector(selector: string, withHighlight = true): Promise<void> {
+  private async animateCursorToSelector(
+    selector: string,
+    options: { withHighlight?: boolean; signal?: AbortSignal } = {},
+  ): Promise<void> {
+    const withHighlight = options.withHighlight ?? true;
+    const signal = options.signal;
     const page = await this.ensurePage();
 
     if (this.highlightTimer) {
@@ -334,7 +340,7 @@ export class PlaywrightCrmController implements CrmController {
         )
         .catch(() => undefined);
 
-      await new Promise((resolve) => setTimeout(resolve, CURSOR_GLIDE_MS + 30));
+      await delay(CURSOR_GLIDE_MS + 30, undefined, { signal });
 
       await page
         .evaluate(
@@ -372,7 +378,7 @@ export class PlaywrightCrmController implements CrmController {
         )
         .catch(() => undefined);
 
-      await new Promise((resolve) => setTimeout(resolve, CURSOR_CLICK_SETTLE_MS));
+      await delay(CURSOR_CLICK_SETTLE_MS, undefined, { signal });
     }
 
     if (withHighlight) {
@@ -410,7 +416,7 @@ export class PlaywrightCrmController implements CrmController {
         const value = updates[key] ?? '';
         const locator = page.locator(SELECTORS.fields[key]).first();
         await locator.waitFor({ state: 'visible', timeout: 10000 });
-        await this.animateCursorToSelector(SELECTORS.fields[key]);
+        await this.animateCursorToSelector(SELECTORS.fields[key], { signal });
         if (signal?.aborted) {
           throw new DOMException('Field update cancelled', 'AbortError');
         }
@@ -547,7 +553,7 @@ export class PlaywrightCrmController implements CrmController {
     const match = recordUrl.match(SAVED_CONTACT_URL_RE);
     return {
       status: 'saved',
-      recordId: match ? match[1] : '',
+      recordId: match?.[1] ?? '',
       recordUrl,
       savedContact: await this.readFormState(),
     };
@@ -657,5 +663,9 @@ export class PlaywrightCrmController implements CrmController {
       await this.context.close().catch(() => undefined);
       this.context = null;
     }
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.dispose();
   }
 }

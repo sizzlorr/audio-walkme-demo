@@ -53,7 +53,7 @@ Build a real-time, voice-driven web application that operates EspoCRM's public d
 ```text
 contacts-walker-ai/
 ├── package.json                 # "type": "module", "main": "dist/server.js", scripts: dev/build/start/test/smoke
-├── tsconfig.json                # Node 22+ ESM config: target ES2022, module NodeNext, moduleResolution NodeNext
+├── tsconfig.json                # Node 22+ ESM config: target ES2024, module NodeNext, moduleResolution NodeNext
 ├── .env.example                 # GEMINI_API_KEY=, PORT=3000, HOST=127.0.0.1, HEADLESS=true
 ├── README.md                    # Setup instructions, architecture overview, PII warning, and 60s test script
 ├── scripts/
@@ -79,8 +79,8 @@ contacts-walker-ai/
 ```
 
 ### Build & Packaging Notes (Aligning Existing Repo)
-* Update the existing `package.json` (`name: "contacts-walker-ai"`) to use `"type": "module"`, `"main": "dist/server.js"`, and scripts: `"dev": "tsx src/server.ts"`, `"build": "tsc"`, `"start": "node dist/server.js"`, `"test": "node --test ..."`, and `"smoke": "tsx scripts/smoke-crm.ts"`. Replace the placeholder `src/index.ts` entrypoint with `src/server.ts`.
-* Update the existing `tsconfig.json` from `es2016`/`commonjs` to modern Node 22+ ESM settings (`"target": "ES2022"`, `"module": "NodeNext"`, `"moduleResolution": "NodeNext"`, `"strict": true`, `"outDir": "dist"`).
+* Update the existing `package.json` (`name: "contacts-walker-ai"`) to use `"type": "module"`, `"main": "dist/server.js"`, and scripts: `"dev": "tsx watch src/server.ts"`, `"build": "tsc"`, `"start": "node dist/server.js"`, `"test": "tsx --test tests/*.test.ts"`, and `"smoke": "tsx scripts/smoke-crm.ts"`. Replace the placeholder `src/index.ts` entrypoint with `src/server.ts`.
+* Update the existing `tsconfig.json` from `es2016`/`commonjs` to modern Node 22+ ESM settings (`"target": "ES2024"`, `"module": "NodeNext"`, `"moduleResolution": "NodeNext"`, `"verbatimModuleSyntax": true`, `"strict": true`, `"noUncheckedIndexedAccess": true`, `"outDir": "dist"`).
 * **Static Asset Resolution:** `tsc` does not copy `src/public/*` into `dist/public/*`. Resolve static files relative to `process.cwd()` / project root (`path.resolve(import.meta.dirname, '../../src/public')` or copy `src/public` to `dist/public` in `build`) so `npm run build && npm start` serves frontend assets without 404s.
 
 ---
@@ -243,7 +243,7 @@ EspoCRM is a **Backbone.js Single-Page Application (SPA)**. Never rely on `page.
 You are a voice-driven CRM assistant controlling EspoCRM live in the user's browser.
 
 BEHAVIOR RULES:
-1. CONCISE VOICE RESPONSES: Keep spoken replies under 2 sentences. Speak naturally—never read URLs, JSON keys, or raw punctuation aloud.
+1. ENGLISH-ONLY & CONCISE VOICE RESPONSES: Understand and respond strictly in English (never switch languages or output non-Latin/Cyrillic scripts; if speech sounds non-English or unclear, ask politely in English to repeat in English). Only pass English ASCII characters into all tool fields. Keep spoken replies under 2 sentences and speak naturally—never read URLs, JSON keys, or raw punctuation aloud.
 2. GUIDED WALKTHROUGH: When asked to guide the user, immediately call `navigate_to_create_contact`, explain that the form is open, and ask for the contact's first name, last name, and email or phone.
 3. LIVE UPDATES & CLEARING: Whenever the user provides, corrects, or asks to clear any contact detail, call `update_contact_fields` immediately (pass "" to clear a field, and omit unchanged fields; put any spoken job title or extra context into `description`) so the browser updates in real time. Post-save corrections edit the saved record in place.
 4. INTERRUPTIONS & FORM QUESTIONS: If the user interrupts to correct a value (e.g., spelling a name) or ask a question about the form (e.g., "Is email required?"), answer directly using the latest `formState` returned by your tools, confirm what changed, and ask if they are ready to save.

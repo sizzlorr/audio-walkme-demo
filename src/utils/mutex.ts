@@ -11,10 +11,7 @@ export class AsyncMutex {
     }
 
     const previous = this.tail;
-    let release!: () => void;
-    const currentDone = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: currentDone, resolve: release } = Promise.withResolvers<void>();
     this.tail = Promise.all([previous, currentDone]).then(() => undefined);
 
     try {
