@@ -7,7 +7,7 @@ import {
   type Session as SdkLiveSession,
 } from '@google/genai';
 import type { ToolResponsePayload, VoiceSession, VoiceSessionEvent } from '../types.js';
-import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/validation.js';
+import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/security.js';
 import { SYSTEM_INSTRUCTION, TOOL_DECLARATIONS } from './prompt.js';
 
 const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';

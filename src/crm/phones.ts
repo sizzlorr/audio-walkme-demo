@@ -9,7 +9,7 @@ import {
   type SetPhoneTypeResult,
 } from '../types.js';
 import type { CursorOverlay } from './cursor-overlay.js';
-import { fillBackboneInput } from './form-helpers.js';
+import { animateAndClick, animateAndFill } from './form-helpers.js';
 import { readContactFormState } from './form-reader.js';
 import { normalizePhone } from './normalizer.js';
 import { SELECTORS } from './selectors.js';
@@ -51,27 +51,27 @@ export async function selectPhoneTypeAtRow(
     return;
   }
 
-  const trigger = page.locator(SELECTORS.phoneTypeTriggers).nth(rowIdx);
-  await trigger.waitFor({ state: 'visible', timeout: 10000 });
-  await overlay.animateTo(page, SELECTORS.phoneTypeTriggers, { index: rowIdx, signal });
-  if (signal?.aborted) {
-    throw new DOMException('Phone type update cancelled', 'AbortError');
-  }
-  await trigger.click();
+  await animateAndClick(page, overlay, {
+    selector: SELECTORS.phoneTypeTriggers,
+    index: rowIdx,
+    abortMessage: 'Phone type update cancelled',
+    signal,
+  });
 
   const option = page
     .locator(SELECTORS.phoneBlocks)
     .nth(rowIdx)
     .locator(`.selectize-dropdown .option[data-value="${phoneType}"]`)
     .first();
-  await option.waitFor({ state: 'visible', timeout: 5000 });
-
   const visibleOptionSelector = `div[data-name="phoneNumber"] .selectize-dropdown[style*="block"] .option[data-value="${phoneType}"]`;
-  await overlay.animateTo(page, visibleOptionSelector, { index: 0, signal });
-  if (signal?.aborted) {
-    throw new DOMException('Phone type update cancelled', 'AbortError');
-  }
-  await option.click();
+  await animateAndClick(page, overlay, {
+    selector: visibleOptionSelector,
+    locator: option,
+    index: 0,
+    timeoutMs: 5000,
+    abortMessage: 'Phone type update cancelled',
+    signal,
+  });
 
   await page
     .waitForFunction(
@@ -134,21 +134,19 @@ export async function addAdditionalPhoneRow(
     if (phoneType) {
       await selectPhoneTypeAtRow(page, overlay, targetIdx, phoneType, signal);
     }
-    const target = inputs.nth(targetIdx);
-    await target.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.phoneInputs, { index: targetIdx, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add phone cancelled', 'AbortError');
-    }
-    await fillBackboneInput(target, phone);
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.phoneInputs,
+      index: targetIdx,
+      value: phone,
+      abortMessage: 'Add phone cancelled',
+      signal,
+    });
   } else {
-    const addBtn = page.locator(SELECTORS.addPhoneButton).first();
-    await addBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.addPhoneButton, { signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add phone cancelled', 'AbortError');
-    }
-    await addBtn.click();
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.addPhoneButton,
+      abortMessage: 'Add phone cancelled',
+      signal,
+    });
 
     await page.waitForFunction(
       ({ sel, expected }) => document.querySelectorAll(sel).length >= expected,
@@ -160,13 +158,13 @@ export async function addAdditionalPhoneRow(
     if (phoneType) {
       await selectPhoneTypeAtRow(page, overlay, targetIdx, phoneType, signal);
     }
-    const target = inputs.nth(targetIdx);
-    await target.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.phoneInputs, { index: targetIdx, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add phone cancelled', 'AbortError');
-    }
-    await fillBackboneInput(target, phone);
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.phoneInputs,
+      index: targetIdx,
+      value: phone,
+      abortMessage: 'Add phone cancelled',
+      signal,
+    });
   }
 
   const formState = await readContactFormState(page);
@@ -283,27 +281,26 @@ export async function removePhoneRow(
 
   const removedPhone = values[targetIdx] ?? '';
   if (count > 1) {
-    const removeBtn = page.locator(SELECTORS.removePhoneButton).nth(targetIdx);
-    await removeBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.removePhoneButton, {
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.removePhoneButton,
       index: targetIdx,
+      abortMessage: 'Remove phone cancelled',
       signal,
     });
-    if (signal?.aborted) {
-      throw new DOMException('Remove phone cancelled', 'AbortError');
-    }
-    await removeBtn.click();
     await page.waitForFunction(
       ({ sel, expected }) => document.querySelectorAll(sel).length <= expected,
       { sel: SELECTORS.phoneInputs, expected: count - 1 },
       { timeout: 10000 },
     );
   } else {
-    await overlay.animateTo(page, SELECTORS.phoneInputs, { index: 0, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Remove phone cancelled', 'AbortError');
-    }
-    await fillBackboneInput(inputs.first(), '');
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.phoneInputs,
+      locator: inputs.first(),
+      index: 0,
+      value: '',
+      abortMessage: 'Remove phone cancelled',
+      signal,
+    });
   }
 
   const formState = await readContactFormState(page);

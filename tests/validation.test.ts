@@ -5,11 +5,13 @@ import {
   isAllowedWsOrigin,
   isValidBasicAuth,
   sanitizeEnglishPunctuation,
+  validateClientWsMessage,
+} from '../src/utils/security.js';
+import {
   validateAddEmailArgs,
   validateAddPhoneArgs,
   validateAddStreamNoteArgs,
   validateBrowseAccountsArgs,
-  validateClientWsMessage,
   validateRemoveAccountArgs,
   validateRemoveEmailArgs,
   validateRemovePhoneArgs,

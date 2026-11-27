@@ -24,7 +24,7 @@ import {
   type SetPhoneTypeResult,
   type UiTheme,
 } from '../types.js';
-import { isAllowedEspoUrl } from '../utils/validation.js';
+import { isAllowedEspoUrl } from '../utils/security.js';
 import {
   browseAccountsModal,
   closeAccountsModal,

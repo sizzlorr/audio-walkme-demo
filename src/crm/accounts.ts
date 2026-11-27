@@ -6,9 +6,9 @@ import type {
   SelectAccountsResult,
   SetAccountTitleResult,
 } from '../types.js';
-import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/validation.js';
+import { isEnglishAscii, sanitizeEnglishPunctuation } from '../utils/security.js';
 import type { CursorOverlay } from './cursor-overlay.js';
-import { fillBackboneInput } from './form-helpers.js';
+import { animateAndClick, animateAndFill } from './form-helpers.js';
 import { readContactFormState } from './form-reader.js';
 import { SELECTORS } from './selectors.js';
 
@@ -33,13 +33,11 @@ async function openAccountsModal(
   signal?: AbortSignal,
 ): Promise<void> {
   if (!(await isAccountsModalOpen(page))) {
-    const trigger = page.locator(SELECTORS.accountsSelectButton).first();
-    await trigger.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.accountsSelectButton, { signal });
-    if (signal?.aborted) {
-      throw new DOMException('Accounts lookup cancelled', 'AbortError');
-    }
-    await trigger.click();
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.accountsSelectButton,
+      abortMessage: 'Accounts lookup cancelled',
+      signal,
+    });
 
     await page
       .locator(SELECTORS.accountsModalSelectButton)
@@ -100,13 +98,12 @@ async function searchAccountsModal(
   query: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const searchInput = page.locator(SELECTORS.accountsModalSearchInput).first();
-  await searchInput.waitFor({ state: 'visible', timeout: 10000 });
-  await overlay.animateTo(page, SELECTORS.accountsModalSearchInput, { signal });
-  if (signal?.aborted) {
-    throw new DOMException('Account search cancelled', 'AbortError');
-  }
-  await fillBackboneInput(searchInput, query);
+  await animateAndFill(page, overlay, {
+    selector: SELECTORS.accountsModalSearchInput,
+    value: query,
+    abortMessage: 'Account search cancelled',
+    signal,
+  });
 
   const searchBtn = page.locator(SELECTORS.accountsModalSearchButton).first();
   await searchBtn.waitFor({ state: 'visible', timeout: 5000 });
@@ -146,7 +143,6 @@ async function clickModalSelectAndWaitClose(
   overlay: CursorOverlay,
   signal?: AbortSignal,
 ): Promise<void> {
-  const selectBtn = page.locator(SELECTORS.accountsModalSelectButton).first();
   await page.waitForFunction(
     (sel) => {
       const btn = document.querySelector(sel) as HTMLButtonElement | null;
@@ -155,11 +151,11 @@ async function clickModalSelectAndWaitClose(
     SELECTORS.accountsModalSelectButton,
     { timeout: 5000 },
   );
-  await overlay.animateTo(page, SELECTORS.accountsModalSelectButton, { signal });
-  if (signal?.aborted) {
-    throw new DOMException('Select accounts cancelled', 'AbortError');
-  }
-  await selectBtn.click();
+  await animateAndClick(page, overlay, {
+    selector: SELECTORS.accountsModalSelectButton,
+    abortMessage: 'Select accounts cancelled',
+    signal,
+  });
   await page
     .locator(SELECTORS.accountsModalSelectButton)
     .first()
@@ -231,17 +227,19 @@ export async function closeAccountsModal(
   const closeBtn = page.locator(SELECTORS.accountsModalCloseButton).first();
 
   if (await cancelBtn.isVisible().catch(() => false)) {
-    await overlay.animateTo(page, SELECTORS.accountsModalCancelButton, { signal });
-    if (signal?.aborted) {
-      throw new DOMException('Close accounts modal cancelled', 'AbortError');
-    }
-    await cancelBtn.click();
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.accountsModalCancelButton,
+      locator: cancelBtn,
+      abortMessage: 'Close accounts modal cancelled',
+      signal,
+    });
   } else if (await closeBtn.isVisible().catch(() => false)) {
-    await overlay.animateTo(page, SELECTORS.accountsModalCloseButton, { signal });
-    if (signal?.aborted) {
-      throw new DOMException('Close accounts modal cancelled', 'AbortError');
-    }
-    await closeBtn.click();
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.accountsModalCloseButton,
+      locator: closeBtn,
+      abortMessage: 'Close accounts modal cancelled',
+      signal,
+    });
   } else {
     await page.keyboard.press('Escape');
   }
@@ -367,6 +365,22 @@ export async function selectAccountsViaModal(
   };
 }
 
+function resolveLinkedAccountIndex(
+  accounts: string[],
+  target: { name?: string; index?: number },
+): number {
+  if (target.name !== undefined) {
+    const needle = target.name.trim().toLowerCase();
+    const exact = accounts.findIndex((a) => a.toLowerCase() === needle);
+    if (exact !== -1) return exact;
+    return accounts.findIndex((a) => a.toLowerCase().includes(needle));
+  }
+  if (target.index !== undefined) {
+    return target.index - 1;
+  }
+  return accounts.length - 1;
+}
+
 export async function removeLinkedAccount(
   page: Page,
   overlay: CursorOverlay,
@@ -384,17 +398,7 @@ export async function removeLinkedAccount(
     };
   }
 
-  let targetIdx = accounts.length - 1;
-  if (target.name !== undefined) {
-    const needle = target.name.trim().toLowerCase();
-    targetIdx = accounts.findIndex((a) => a.toLowerCase() === needle);
-    if (targetIdx === -1) {
-      targetIdx = accounts.findIndex((a) => a.toLowerCase().includes(needle));
-    }
-  } else if (target.index !== undefined) {
-    targetIdx = target.index - 1;
-  }
-
+  const targetIdx = resolveLinkedAccountIndex(accounts, target);
   if (targetIdx < 0 || targetIdx >= accounts.length) {
     return {
       status: 'not_found',
@@ -407,16 +411,12 @@ export async function removeLinkedAccount(
   }
 
   const removedAccount = accounts[targetIdx] ?? '';
-  const unlinkBtn = page.locator(SELECTORS.accountsUnlinkButton).nth(targetIdx);
-  await unlinkBtn.waitFor({ state: 'visible', timeout: 10000 });
-  await overlay.animateTo(page, SELECTORS.accountsUnlinkButton, {
+  await animateAndClick(page, overlay, {
+    selector: SELECTORS.accountsUnlinkButton,
     index: targetIdx,
+    abortMessage: 'Remove account cancelled',
     signal,
   });
-  if (signal?.aborted) {
-    throw new DOMException('Remove account cancelled', 'AbortError');
-  }
-  await unlinkBtn.click();
 
   await page.waitForFunction(
     ({ sel, expected }) => document.querySelectorAll(sel).length <= expected,
@@ -451,17 +451,10 @@ export async function setLinkedAccountTitle(
     };
   }
 
-  let targetIdx = accounts.length - 1;
-  if (target.account !== undefined) {
-    const needle = target.account.trim().toLowerCase();
-    targetIdx = accounts.findIndex((a) => a.toLowerCase() === needle);
-    if (targetIdx === -1) {
-      targetIdx = accounts.findIndex((a) => a.toLowerCase().includes(needle));
-    }
-  } else if (target.index !== undefined) {
-    targetIdx = target.index - 1;
-  }
-
+  const targetIdx = resolveLinkedAccountIndex(accounts, {
+    name: target.account,
+    index: target.index,
+  });
   if (targetIdx < 0 || targetIdx >= accounts.length) {
     return {
       status: 'not_found',
@@ -474,16 +467,13 @@ export async function setLinkedAccountTitle(
     };
   }
 
-  const titleInput = page.locator(SELECTORS.accountsTitleInputs).nth(targetIdx);
-  await titleInput.waitFor({ state: 'visible', timeout: 10000 });
-  await overlay.animateTo(page, SELECTORS.accountsTitleInputs, {
+  await animateAndFill(page, overlay, {
+    selector: SELECTORS.accountsTitleInputs,
     index: targetIdx,
+    value: target.title,
+    abortMessage: 'Set account title cancelled',
     signal,
   });
-  if (signal?.aborted) {
-    throw new DOMException('Set account title cancelled', 'AbortError');
-  }
-  await fillBackboneInput(titleInput, target.title);
 
   const formState = await readContactFormState(page);
   return {

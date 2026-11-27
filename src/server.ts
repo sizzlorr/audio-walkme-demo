@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { PlaywrightCrmController, closeSharedBrowser } from './crm/browser.js';
 import { SessionManager } from './session.js';
 import type { CrmController, VoiceSession } from './types.js';
-import { isAllowedWsOrigin, isValidBasicAuth } from './utils/validation.js';
+import { isAllowedWsOrigin, isValidBasicAuth } from './utils/security.js';
 import { GeminiLiveSession } from './voice/gemini-live.js';
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;

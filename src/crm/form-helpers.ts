@@ -11,6 +11,53 @@ export async function fillBackboneInput(locator: Locator, value: string): Promis
   await locator.dispatchEvent('blur');
 }
 
+export interface CursorActionOptions {
+  selector: string;
+  locator?: Locator;
+  index?: number;
+  timeoutMs?: number;
+  abortMessage?: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Waits for the target element to become visible, glides the virtual cursor to it,
+ * checks for abort, and performs the click.
+ */
+export async function animateAndClick(
+  page: Page,
+  overlay: CursorOverlay,
+  options: CursorActionOptions,
+): Promise<void> {
+  const index = options.index ?? 0;
+  const target = options.locator ?? page.locator(options.selector).nth(index);
+  await target.waitFor({ state: 'visible', timeout: options.timeoutMs ?? 10000 });
+  await overlay.animateTo(page, options.selector, { index, signal: options.signal });
+  if (options.signal?.aborted) {
+    throw new DOMException(options.abortMessage ?? 'Action cancelled', 'AbortError');
+  }
+  await target.click();
+}
+
+/**
+ * Waits for the target input to become visible, glides the virtual cursor to it,
+ * checks for abort, and fills it with Backbone sync events.
+ */
+export async function animateAndFill(
+  page: Page,
+  overlay: CursorOverlay,
+  options: CursorActionOptions & { value: string },
+): Promise<void> {
+  const index = options.index ?? 0;
+  const target = options.locator ?? page.locator(options.selector).nth(index);
+  await target.waitFor({ state: 'visible', timeout: options.timeoutMs ?? 10000 });
+  await overlay.animateTo(page, options.selector, { index, signal: options.signal });
+  if (options.signal?.aborted) {
+    throw new DOMException(options.abortMessage ?? 'Action cancelled', 'AbortError');
+  }
+  await fillBackboneInput(target, options.value);
+}
+
 export async function dismissModalIfOpen(page: Page): Promise<void> {
   const modal = page.locator(SELECTORS.modalDialog).first();
   if (!(await modal.isVisible().catch(() => false))) {
@@ -64,21 +111,20 @@ export async function addAdditionalEmailRow(
 
   const firstVal = existingValues[0] ?? '';
   if (count === 0 || firstVal === '') {
-    const target = inputs.first();
-    await target.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.emailInputs, { index: 0, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add email cancelled', 'AbortError');
-    }
-    await fillBackboneInput(target, email);
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.emailInputs,
+      locator: inputs.first(),
+      index: 0,
+      value: email,
+      abortMessage: 'Add email cancelled',
+      signal,
+    });
   } else {
-    const addBtn = page.locator(SELECTORS.addEmailButton).first();
-    await addBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.addEmailButton, { signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add email cancelled', 'AbortError');
-    }
-    await addBtn.click();
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.addEmailButton,
+      abortMessage: 'Add email cancelled',
+      signal,
+    });
 
     await page.waitForFunction(
       ({ sel, expected }) => document.querySelectorAll(sel).length >= expected,
@@ -87,13 +133,13 @@ export async function addAdditionalEmailRow(
     );
 
     const newIdx = (await inputs.count()) - 1;
-    const target = inputs.nth(newIdx);
-    await target.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.emailInputs, { index: newIdx, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Add email cancelled', 'AbortError');
-    }
-    await fillBackboneInput(target, email);
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.emailInputs,
+      index: newIdx,
+      value: email,
+      abortMessage: 'Add email cancelled',
+      signal,
+    });
   }
 
   const formState = await readContactFormState(page);
@@ -147,27 +193,26 @@ export async function removeEmailRow(
 
   const removedEmail = values[targetIdx] ?? '';
   if (count > 1) {
-    const removeBtn = page.locator(SELECTORS.removeEmailButton).nth(targetIdx);
-    await removeBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await overlay.animateTo(page, SELECTORS.removeEmailButton, {
+    await animateAndClick(page, overlay, {
+      selector: SELECTORS.removeEmailButton,
       index: targetIdx,
+      abortMessage: 'Remove email cancelled',
       signal,
     });
-    if (signal?.aborted) {
-      throw new DOMException('Remove email cancelled', 'AbortError');
-    }
-    await removeBtn.click();
     await page.waitForFunction(
       ({ sel, expected }) => document.querySelectorAll(sel).length <= expected,
       { sel: SELECTORS.emailInputs, expected: count - 1 },
       { timeout: 10000 },
     );
   } else {
-    await overlay.animateTo(page, SELECTORS.emailInputs, { index: 0, signal });
-    if (signal?.aborted) {
-      throw new DOMException('Remove email cancelled', 'AbortError');
-    }
-    await fillBackboneInput(inputs.first(), '');
+    await animateAndFill(page, overlay, {
+      selector: SELECTORS.emailInputs,
+      locator: inputs.first(),
+      index: 0,
+      value: '',
+      abortMessage: 'Remove email cancelled',
+      signal,
+    });
   }
 
   const formState = await readContactFormState(page);

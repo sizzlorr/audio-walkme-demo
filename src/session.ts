@@ -9,7 +9,7 @@ import {
   type VoiceSession,
   type VoiceSessionEvent,
 } from './types.js';
-import { validateClientWsMessage } from './utils/validation.js';
+import { validateClientWsMessage } from './utils/security.js';
 
 const SCREEN_BACKPRESSURE_BYTES = 256 * 1024;
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
