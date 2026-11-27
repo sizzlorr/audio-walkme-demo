@@ -854,7 +854,8 @@ body {
 }
 
 :root[data-theme='lego'] .slot-pill[data-slot='firstName'],
-:root[data-theme='lego'] .slot-pill[data-slot='lastName'] {
+:root[data-theme='lego'] .slot-pill[data-slot='lastName'],
+:root[data-theme='lego'] .slot-pill[data-slot='accounts'] {
   border-top-color: var(--lego-blue);
 }
 
@@ -866,6 +867,7 @@ body {
   border-top-color: var(--lego-green);
 }
 
+:root[data-theme='lego'] .slot-pill[data-slot='salutationName'],
 :root[data-theme='lego'] .slot-pill[data-slot='description'] {
   border-top-color: var(--lego-yellow);
 }

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LiveCallbacks, LiveServerMessage } from '@google/genai';
 import type { VoiceSessionEvent } from '../src/types.js';
+import { isAssistantEcho } from '../src/public/speech-stt.js';
 import { GeminiLiveSession, type LiveSdkTransport } from '../src/voice/gemini-live.js';
 
 function createMockSession() {
@@ -308,5 +309,64 @@ describe('GeminiLiveSession', () => {
     ]);
 
     await mock.session.dispose();
+  });
+
+  it('filters speaker echoes during playback grace window while allowing short replies and barge-ins', () => {
+    const recentAssistantTexts = [
+      'Gordon Ramsay has been saved. Would you like to add an activity note to his stream?',
+      'Alright. Is there anything else I can help you with today?',
+    ];
+    const now = 10_000;
+
+    // Fuzzy echo matches within 4s grace window after playback ends
+    assert.equal(
+      isAssistantEcho('All right is there anything else I can help you with today', {
+        isPlaying: false,
+        lastPlaybackAt: now - 1500,
+        recentAssistantTexts,
+        now,
+      }),
+      true,
+    );
+    assert.equal(
+      isAssistantEcho('Gordon Ramsay has been saved would you like to add an activity note to history', {
+        isPlaying: false,
+        lastPlaybackAt: now - 2000,
+        recentAssistantTexts,
+        now,
+      }),
+      true,
+    );
+
+    // Short 1-2 word user replies & real barge-ins are preserved
+    assert.equal(
+      isAssistantEcho('No', {
+        isPlaying: false,
+        lastPlaybackAt: now - 1000,
+        recentAssistantTexts,
+        now,
+      }),
+      false,
+    );
+    assert.equal(
+      isAssistantEcho('Wait change the email to john at acme dot com', {
+        isPlaying: true,
+        lastPlaybackAt: now,
+        recentAssistantTexts,
+        now,
+      }),
+      false,
+    );
+
+    // Expired grace window never suppresses speech
+    assert.equal(
+      isAssistantEcho('All right is there anything else I can help you with today', {
+        isPlaying: false,
+        lastPlaybackAt: now - 5000,
+        recentAssistantTexts,
+        now,
+      }),
+      false,
+    );
   });
 });

@@ -106,6 +106,54 @@ export function normalizePhone(raw: string): string {
   return ext ? `${formatted} ext ${ext}` : formatted;
 }
 
+const SALUTATION_MAP: Record<string, string> = {
+  mr: 'Mr.',
+  'mr.': 'Mr.',
+  mister: 'Mr.',
+  ms: 'Ms.',
+  'ms.': 'Ms.',
+  miss: 'Ms.',
+  mrs: 'Mrs.',
+  'mrs.': 'Mrs.',
+  missus: 'Mrs.',
+  dr: 'Dr.',
+  'dr.': 'Dr.',
+  doctor: 'Dr.',
+};
+
+const PHONE_TYPE_MAP: Record<string, string> = {
+  mobile: 'Mobile',
+  cell: 'Mobile',
+  cellphone: 'Mobile',
+  'cell phone': 'Mobile',
+  office: 'Office',
+  work: 'Office',
+  business: 'Office',
+  home: 'Home',
+  personal: 'Home',
+  house: 'Home',
+  fax: 'Fax',
+  other: 'Other',
+};
+
+/**
+ * Normalizes spoken or shorthand name prefixes (e.g. "dr" / "doctor" -> "Dr.").
+ */
+export function normalizeSalutation(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return SALUTATION_MAP[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/**
+ * Normalizes spoken phone type aliases (e.g. "work" -> "Office", "cell" -> "Mobile").
+ */
+export function normalizePhoneType(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return PHONE_TYPE_MAP[trimmed.toLowerCase()] ?? trimmed;
+}
+
 /**
  * Normalizes provided contact fields while preserving explicit empty strings ("")
  * used to clear fields on the CRM form.
@@ -113,6 +161,9 @@ export function normalizePhone(raw: string): string {
 export function normalizeContactFields(fields: ContactFieldUpdates): ContactFieldUpdates {
   const out: ContactFieldUpdates = {};
 
+  if (fields.salutationName !== undefined) {
+    out.salutationName = normalizeSalutation(fields.salutationName);
+  }
   if (fields.firstName !== undefined) {
     out.firstName = normalizeName(fields.firstName);
   }
@@ -124,6 +175,9 @@ export function normalizeContactFields(fields: ContactFieldUpdates): ContactFiel
   }
   if (fields.phone !== undefined) {
     out.phone = normalizePhone(fields.phone);
+  }
+  if (fields.phoneType !== undefined) {
+    out.phoneType = normalizePhoneType(fields.phoneType);
   }
   if (fields.description !== undefined) {
     out.description = fields.description.trim();

@@ -229,95 +229,15 @@ export class GeminiLiveSession implements VoiceSession {
     }
 
     if (sc.inputTranscription?.text || sc.inputTranscription?.finished) {
-      this.finalizeTranscript('assistant');
-      this.lastFinalizedAssistantText = '';
-      const isFinal = Boolean(sc.inputTranscription.finished);
-      if (isFinal) {
-        this.turnStartMs = Date.now();
-        this.awaitingFirstAudio = true;
-      } else if (this.turnStartMs === null) {
-        this.turnStartMs = Date.now();
-        this.awaitingFirstAudio = true;
-      }
-      const chunk = sanitizeEnglishPunctuation(sc.inputTranscription.text ?? '');
-      if (chunk !== '' && !isEnglishAscii(chunk)) {
-        if (isFinal) {
-          this.finalizeTranscript('user');
-        }
-      } else {
-        const isDuplicateFinal =
-          isFinal &&
-          chunk.trim() !== '' &&
-          chunk.trim() === this.currentUserText.trim();
-
-        if (chunk && !isDuplicateFinal) {
-          this.currentUserText += chunk;
-          this.activeUserTranscript = !isFinal;
-          this.emit({
-            type: 'transcript',
-            role: 'user',
-            text: chunk,
-            isFinal,
-          });
-          if (isFinal) this.currentUserText = '';
-        } else if (isFinal) {
-          this.finalizeTranscript('user');
-        }
-      }
+      this.handleInputTranscription(sc.inputTranscription);
     }
 
     if (sc.outputTranscription?.text || sc.outputTranscription?.finished) {
-      this.finalizeTranscript('user');
-      const isFinal = Boolean(sc.outputTranscription.finished);
-      const chunk = sanitizeEnglishPunctuation(sc.outputTranscription.text ?? '');
-      if (chunk !== '' && !isEnglishAscii(chunk)) {
-        if (isFinal) {
-          this.finalizeTranscript('assistant');
-        }
-      } else {
-        const trimmedChunk = chunk.trim();
-        const isDuplicate =
-          trimmedChunk !== '' &&
-          ((isFinal && trimmedChunk === this.currentAssistantText.trim()) ||
-            (!this.activeAssistantTranscript && trimmedChunk === this.lastFinalizedAssistantText));
-
-        if (chunk && !isDuplicate) {
-          this.currentAssistantText += chunk;
-          this.activeAssistantTranscript = !isFinal;
-          this.emit({
-            type: 'transcript',
-            role: 'assistant',
-            text: chunk,
-            isFinal,
-          });
-          if (isFinal) {
-            const finalized = this.currentAssistantText.trim();
-            if (finalized) {
-              this.lastFinalizedAssistantText = finalized;
-            }
-            this.currentAssistantText = '';
-          }
-        } else if (isFinal) {
-          this.finalizeTranscript('assistant');
-        }
-      }
+      this.handleOutputTranscription(sc.outputTranscription);
     }
 
     if (sc.modelTurn?.parts) {
-      for (const part of sc.modelTurn.parts) {
-        const inline = part.inlineData;
-        if (inline?.data && (!inline.mimeType || inline.mimeType.startsWith('audio/pcm'))) {
-          if (this.awaitingFirstAudio && this.turnStartMs !== null) {
-            const ttfaMs = Math.max(0, Date.now() - this.turnStartMs);
-            this.awaitingFirstAudio = false;
-            this.emit({ type: 'latency', ttfaMs, bargeInCount: this.bargeInCount });
-          }
-          this.emit({
-            type: 'audio',
-            pcm24k: Buffer.from(inline.data, 'base64'),
-          });
-        }
-      }
+      this.handleModelTurnAudio(sc.modelTurn.parts);
     }
 
     if (sc.turnComplete) {
@@ -325,6 +245,104 @@ export class GeminiLiveSession implements VoiceSession {
       this.finalizeTranscript('assistant');
       this.awaitingFirstAudio = false;
       this.turnStartMs = null;
+    }
+  }
+
+  private handleInputTranscription(
+    input: NonNullable<NonNullable<LiveServerMessage['serverContent']>['inputTranscription']>,
+  ): void {
+    this.finalizeTranscript('assistant');
+    this.lastFinalizedAssistantText = '';
+    const isFinal = Boolean(input.finished);
+    if (isFinal || this.turnStartMs === null) {
+      this.turnStartMs = Date.now();
+      this.awaitingFirstAudio = true;
+    }
+
+    const chunk = sanitizeEnglishPunctuation(input.text ?? '');
+    if (chunk !== '' && !isEnglishAscii(chunk)) {
+      if (isFinal) {
+        this.finalizeTranscript('user');
+      }
+      return;
+    }
+
+    const isDuplicateFinal =
+      isFinal && chunk.trim() !== '' && chunk.trim() === this.currentUserText.trim();
+
+    if (chunk && !isDuplicateFinal) {
+      this.currentUserText += chunk;
+      this.activeUserTranscript = !isFinal;
+      this.emit({
+        type: 'transcript',
+        role: 'user',
+        text: chunk,
+        isFinal,
+      });
+      if (isFinal) this.currentUserText = '';
+    } else if (isFinal) {
+      this.finalizeTranscript('user');
+    }
+  }
+
+  private handleOutputTranscription(
+    output: NonNullable<NonNullable<LiveServerMessage['serverContent']>['outputTranscription']>,
+  ): void {
+    this.finalizeTranscript('user');
+    const isFinal = Boolean(output.finished);
+    const chunk = sanitizeEnglishPunctuation(output.text ?? '');
+    if (chunk !== '' && !isEnglishAscii(chunk)) {
+      if (isFinal) {
+        this.finalizeTranscript('assistant');
+      }
+      return;
+    }
+
+    const trimmedChunk = chunk.trim();
+    const isDuplicate =
+      trimmedChunk !== '' &&
+      ((isFinal && trimmedChunk === this.currentAssistantText.trim()) ||
+        (!this.activeAssistantTranscript && trimmedChunk === this.lastFinalizedAssistantText));
+
+    if (chunk && !isDuplicate) {
+      this.currentAssistantText += chunk;
+      this.activeAssistantTranscript = !isFinal;
+      this.emit({
+        type: 'transcript',
+        role: 'assistant',
+        text: chunk,
+        isFinal,
+      });
+      if (isFinal) {
+        const finalized = this.currentAssistantText.trim();
+        if (finalized) {
+          this.lastFinalizedAssistantText = finalized;
+        }
+        this.currentAssistantText = '';
+      }
+    } else if (isFinal) {
+      this.finalizeTranscript('assistant');
+    }
+  }
+
+  private handleModelTurnAudio(
+    parts: NonNullable<
+      NonNullable<NonNullable<LiveServerMessage['serverContent']>['modelTurn']>['parts']
+    >,
+  ): void {
+    for (const part of parts) {
+      const inline = part.inlineData;
+      if (inline?.data && (!inline.mimeType || inline.mimeType.startsWith('audio/pcm'))) {
+        if (this.awaitingFirstAudio && this.turnStartMs !== null) {
+          const ttfaMs = Math.max(0, Date.now() - this.turnStartMs);
+          this.awaitingFirstAudio = false;
+          this.emit({ type: 'latency', ttfaMs, bargeInCount: this.bargeInCount });
+        }
+        this.emit({
+          type: 'audio',
+          pcm24k: Buffer.from(inline.data, 'base64'),
+        });
+      }
     }
   }
 

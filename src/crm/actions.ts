@@ -7,12 +7,19 @@ import {
 import { AsyncMutex } from '../utils/mutex.js';
 import {
   validateAddEmailArgs,
+  validateAddPhoneArgs,
   validateAddStreamNoteArgs,
+  validateBrowseAccountsArgs,
+  validateRemoveAccountArgs,
   validateRemoveEmailArgs,
+  validateRemovePhoneArgs,
   validateSaveContactArgs,
+  validateSelectAccountsArgs,
+  validateSetAccountTitleArgs,
+  validateSetPhoneTypeArgs,
   validateUpdateContactArgs,
 } from '../utils/validation.js';
-import { normalizeContactFields, normalizeEmail } from './normalizer.js';
+import { normalizeContactFields, normalizeEmail, normalizePhone } from './normalizer.js';
 
 type ToolExecutionOutcome =
   | { cancelled: true }
@@ -228,6 +235,130 @@ export class CrmActionRunner {
           index: validated.value.index,
         };
         const result = await this.crm.removeEmail(target, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'add_additional_phone': {
+        const validated = validateAddPhoneArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const normalizedPhone = normalizePhone(validated.value.phone);
+        const result = await this.crm.addAdditionalPhone(
+          normalizedPhone,
+          validated.value.phoneType,
+          signal,
+        );
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'set_phone_type': {
+        const validated = validateSetPhoneTypeArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const target = {
+          phoneType: validated.value.phoneType,
+          phone:
+            validated.value.phone !== undefined
+              ? normalizePhone(validated.value.phone)
+              : undefined,
+          index: validated.value.index,
+        };
+        const result = await this.crm.setPhoneType(target, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'remove_phone': {
+        const validated = validateRemovePhoneArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const target = {
+          phone:
+            validated.value.phone !== undefined
+              ? normalizePhone(validated.value.phone)
+              : undefined,
+          index: validated.value.index,
+        };
+        const result = await this.crm.removePhone(target, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'browse_accounts': {
+        const validated = validateBrowseAccountsArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const result = await this.crm.browseAccounts(validated.value.query, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'select_accounts': {
+        const validated = validateSelectAccountsArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const result = await this.crm.selectAccounts(validated.value.names, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'remove_account': {
+        const validated = validateRemoveAccountArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const result = await this.crm.removeAccount(validated.value, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'set_account_title': {
+        const validated = validateSetAccountTitleArgs(call.args);
+        if (!validated.ok) {
+          return {
+            status: 'validation_error',
+            reason: validated.error,
+            formState: await this.crm.readFormState(),
+          };
+        }
+        const result = await this.crm.setAccountTitle(validated.value, signal);
+        this.emit({ type: 'state_update', formState: result.formState });
+        return { ...result };
+      }
+
+      case 'close_accounts_modal': {
+        const result = await this.crm.closeAccountsModal(signal);
         this.emit({ type: 'state_update', formState: result.formState });
         return { ...result };
       }

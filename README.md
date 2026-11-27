@@ -107,11 +107,16 @@ Start the app (`npm run dev` or `npm run build && npm start`) and open `http://1
    * Ask: *"Is email required?"* and then say *"Save it."* before entering a Last Name.
    * Verify the agent answers accurately from live `formState` (only **Last Name** is required) and surfaces EspoCRM's `validation_error` cleanly without losing the form.
 4. **Batched Slot Filling & Spoken Normalization (`update_contact_fields`):**
-   * Say: *"First name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, phone plus one 415 555 0192, description VP of Engineering."*
-   * Verify a single batched `update_contact_fields` entry in **Tool Execution Log**, visible animated cursor glide → click ripple + blue highlight → pause → fill sequence, normalized values (`Sarah`, `Jenkinson`, `sarah@acme.io`, `+14155550192`, `VP of Engineering`), and slot pulse updates in **Live Inspector**.
-5. **Additional Emails (`+`) & Email Removal (`×`) (`add_additional_email`, `remove_email`):**
-   * Say: *"Add another email sarah dot alt at acme dot io."* then *"Add another email backup at acme dot io."* — Verify the cursor clicks `+`, fills rows 2 and 3, and **Live Inspector → email** shows all addresses.
-   * Say: *"Remove the second email."* then *"Remove backup at acme dot io."* — Verify both index-targeted and address-targeted removals click `×` and update the DOM and **Live Inspector**.
+   * Say: *"Prefix Doctor, first name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, office phone plus one 415 555 0192, description VP of Engineering."*
+   * Verify a single batched `update_contact_fields` entry in **Tool Execution Log**, visible animated cursor click on the Name prefix Selectize dropdown (`Dr.`), Phone type dropdown (`Office`), and field fill sequence, normalized values (`Dr.`, `Sarah`, `Jenkinson`, `sarah@acme.io`, `+14155550192 (Office)`, `VP of Engineering`), and slot pulse updates in **Live Inspector**.
+5. **Accounts Lookup, Close Popup, Multi-Select, Per-Account Titles & Unlinking (`browse_accounts`, `close_accounts_modal`, `select_accounts`, `set_account_title`, `remove_account`):**
+   * Say: *"Show available accounts."* — Verify the cursor clicks **Accounts → Select**, opens the **Select · Accounts** modal, and lists readable accounts.
+   * Say: *"Close the accounts popup."* — Verify the cursor clicks **Cancel** (or `×`), closes the popup cleanly without discarding the Contact form, and confirms only after closing.
+   * Say: *"Link Janeville and Intelacard, and set Janeville's title to VP Sales."* — Verify checkboxes are checked, **Select** closes the modal, `VP Sales` fills into Janeville's Title input, and **Live Inspector → accounts** shows `Janeville (VP Sales), Intelacard`.
+   * Say: *"Change Janeville's title to CTO."* then *"Remove the title on Janeville."* and *"Remove Intelacard from accounts."* — Verify title editing/clearing and unlinking via `×`.
+6. **Multi-Email (`+`/`×`) & Multi-Phone + Phone Type (`Mobile`, `Office`, `Home`, `Fax`, `Other`):**
+   * Say: *"Add another email sarah dot alt at acme dot io."* then *"Remove the second email."* — Verify `+` and `×` update both the DOM and **Live Inspector → email**.
+   * Say: *"Add a home phone 415 555 0188."* then *"Change the second phone type to Fax."* and *"Remove 415 555 0188."* — Verify `add_additional_phone`, `set_phone_type`, and `remove_phone` drive the Selectize type dropdown + `+`/`×` buttons cleanly and sync **Live Inspector → phone**.
 6. **Barge-In, Mid-Flow Correction, Clearing & Tangents:**
    * While the agent is speaking, interrupt: *"Wait—what's the capital of France? Also change the last name to O'Connor and clear description."* (You can also test an unsupported CRM ask such as *"Can you create an Opportunity?"*)
    * Verify agent audio stops immediately (`Barge-Ins` increments), the off-topic/out-of-scope question is answered concisely without resetting form state, `lastName` becomes `O'Connor`, `description` clears to `—`, and untouched fields remain intact.
@@ -134,4 +139,4 @@ Start the app (`npm run dev` or `npm run build && npm start`) and open `http://1
 12. **Automated Verification Suite (Optional CLI Checks):**
     * `npm run typecheck` — strict TypeScript check (`tsc --noEmit`).
     * `npm test` — full unit and Express/WebSocket integration test suite.
-    * `npm run smoke` — automated live Playwright + CDP screencast run against `demo.us.espocrm.com` (list navigation, cancel, multi-email `+`/`×`, save, and Stream post).
+    * `npm run smoke` — automated live Playwright + CDP screencast run against `demo.us.espocrm.com` (list navigation, cancel, multi-email `+`/`×`, multi-phone types/`+`/`×`, accounts, save, and Stream post).

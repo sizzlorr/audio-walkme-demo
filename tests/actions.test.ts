@@ -4,16 +4,26 @@ import { CrmActionRunner } from '../src/crm/actions.js';
 import {
   createEmptyFormState,
   type AddEmailResult,
+  type AddPhoneResult,
   type AddStreamNoteResult,
+  type BrowseAccountsResult,
   type CancelContactResult,
+  type CloseAccountsModalResult,
   type ContactFieldKey,
   type ContactFieldUpdates,
   type CrmController,
   type CurrentView,
   type FormState,
+  type PhoneEntry,
+  type PhoneType,
+  type RemoveAccountResult,
   type RemoveEmailResult,
+  type RemovePhoneResult,
   type SaveContactResult,
+  type SelectAccountsResult,
   type ServerWsEvent,
+  type SetAccountTitleResult,
+  type SetPhoneTypeResult,
 } from '../src/types.js';
 
 class MockCrmController implements CrmController {
@@ -24,6 +34,7 @@ class MockCrmController implements CrmController {
   savedDuplicateOnce = false;
   postedNotes: string[] = [];
   updateDelayMs = 0;
+  availableAccounts = ['Janeville', 'Intelacard', 'Stop & Shop'];
 
   async startScreencast(): Promise<void> {}
 
@@ -118,6 +129,268 @@ class MockCrmController implements CrmController {
     };
   }
 
+  private getPhoneEntries(): PhoneEntry[] {
+    const list: PhoneEntry[] = [];
+    if (this.state.phone) {
+      list.push({ number: this.state.phone, type: this.state.phoneType || 'Mobile' });
+    }
+    list.push(...this.state.additionalPhones);
+    return list;
+  }
+
+  async addAdditionalPhone(phone: string, phoneType?: PhoneType): Promise<AddPhoneResult> {
+    await this.prepareForFieldEdit();
+    const resolvedType: PhoneType = phoneType ?? 'Mobile';
+    if (!this.state.phone) {
+      this.state.phone = phone;
+      this.state.phoneType = resolvedType;
+    } else {
+      this.state.additionalPhones = [
+        ...this.state.additionalPhones,
+        { number: phone, type: resolvedType },
+      ];
+    }
+    return {
+      status: 'added',
+      phone,
+      phoneType: resolvedType,
+      phones: this.getPhoneEntries(),
+      formState: { ...this.state },
+    };
+  }
+
+  async setPhoneType(target: {
+    phoneType: PhoneType;
+    phone?: string;
+    index?: number;
+  }): Promise<SetPhoneTypeResult> {
+    await this.prepareForFieldEdit();
+    const list = this.getPhoneEntries();
+    let idx = 0;
+    if (target.phone !== undefined) {
+      idx = list.findIndex((p) => p.number === target.phone);
+    } else if (target.index !== undefined) {
+      idx = target.index - 1;
+    }
+    if (idx === 0) {
+      this.state.phoneType = target.phoneType;
+      return {
+        status: 'updated',
+        phoneType: target.phoneType,
+        index: 1,
+        phones: this.getPhoneEntries(),
+        formState: { ...this.state },
+      };
+    }
+    const extraIdx = idx - 1;
+    if (extraIdx < 0 || extraIdx >= this.state.additionalPhones.length) {
+      return {
+        status: 'not_found',
+        reason: 'Phone slot not found',
+        phones: list,
+        formState: { ...this.state },
+      };
+    }
+    const updatedExtras = [...this.state.additionalPhones];
+    updatedExtras[extraIdx] = {
+      number: updatedExtras[extraIdx]!.number,
+      type: target.phoneType,
+    };
+    this.state.additionalPhones = updatedExtras;
+    return {
+      status: 'updated',
+      phoneType: target.phoneType,
+      index: idx + 1,
+      phones: this.getPhoneEntries(),
+      formState: { ...this.state },
+    };
+  }
+
+  async removePhone(target: { phone?: string; index?: number }): Promise<RemovePhoneResult> {
+    await this.prepareForFieldEdit();
+    const list = this.getPhoneEntries();
+    if (list.length === 0) {
+      return {
+        status: 'not_found',
+        reason: 'No phones',
+        phones: [],
+        formState: { ...this.state },
+      };
+    }
+    let idx = list.length - 1;
+    if (target.phone !== undefined) {
+      idx = list.findIndex((p) => p.number === target.phone);
+    } else if (target.index !== undefined) {
+      idx = target.index - 1;
+    }
+    if (idx < 0 || idx >= list.length) {
+      return {
+        status: 'not_found',
+        reason: 'Not found',
+        phones: list,
+        formState: { ...this.state },
+      };
+    }
+    const [removed] = list.splice(idx, 1);
+    this.state.phone = list[0]?.number ?? '';
+    this.state.phoneType = list[0]?.type ?? '';
+    this.state.additionalPhones = list.slice(1);
+    return {
+      status: 'removed',
+      removedPhone: removed?.number ?? '',
+      phones: list,
+      formState: { ...this.state },
+    };
+  }
+
+  async browseAccounts(query?: string): Promise<BrowseAccountsResult> {
+    await this.prepareForFieldEdit();
+    this.modalOpen = true;
+    const filtered = query
+      ? this.availableAccounts.filter((a) => a.toLowerCase().includes(query.toLowerCase()))
+      : [...this.availableAccounts];
+    return {
+      status: 'open',
+      ...(query ? { query } : {}),
+      availableAccounts: filtered,
+      accounts: [...this.state.accounts],
+      formState: { ...this.state },
+    };
+  }
+
+  async selectAccounts(names: string[]): Promise<SelectAccountsResult> {
+    await this.prepareForFieldEdit();
+    const selected: string[] = [];
+    const notFound: string[] = [];
+    for (const raw of names) {
+      const match = this.availableAccounts.find(
+        (a) => a.toLowerCase() === raw.trim().toLowerCase(),
+      );
+      if (match) {
+        if (!this.state.accounts.includes(match)) {
+          this.state.accounts = [...this.state.accounts, match];
+        }
+        selected.push(match);
+      } else {
+        notFound.push(raw);
+      }
+    }
+    if (selected.length === 0 && notFound.length > 0) {
+      return {
+        status: 'not_found',
+        notFound,
+        availableAccounts: [...this.availableAccounts],
+        accounts: [...this.state.accounts],
+        formState: { ...this.state },
+      };
+    }
+    this.modalOpen = false;
+    return {
+      status: 'selected',
+      selected,
+      notFound,
+      accounts: [...this.state.accounts],
+      formState: { ...this.state },
+    };
+  }
+
+  async removeAccount(target: { name?: string; index?: number }): Promise<RemoveAccountResult> {
+    await this.prepareForFieldEdit();
+    const list = [...this.state.accounts];
+    let idx = list.length - 1;
+    if (target.name !== undefined) {
+      idx = list.findIndex((a) => a.toLowerCase() === target.name!.toLowerCase());
+    } else if (target.index !== undefined) {
+      idx = target.index - 1;
+    }
+    if (idx < 0 || idx >= list.length) {
+      return {
+        status: 'not_found',
+        reason: 'Not found',
+        accounts: list,
+        formState: { ...this.state },
+      };
+    }
+    const [removed] = list.splice(idx, 1);
+    this.state.accounts = list;
+    const nextTitles = { ...this.state.accountTitles };
+    if (removed) {
+      delete nextTitles[removed];
+    }
+    this.state.accountTitles = nextTitles;
+    return {
+      status: 'removed',
+      removedAccount: removed ?? '',
+      accounts: list,
+      formState: { ...this.state },
+    };
+  }
+
+  async setAccountTitle(target: {
+    title: string;
+    account?: string;
+    index?: number;
+  }): Promise<SetAccountTitleResult> {
+    await this.prepareForFieldEdit();
+    const list = [...this.state.accounts];
+    if (list.length === 0) {
+      return {
+        status: 'not_found',
+        reason: 'No linked accounts',
+        accounts: [],
+        accountTitles: {},
+        formState: { ...this.state },
+      };
+    }
+    let idx = list.length - 1;
+    if (target.account !== undefined) {
+      idx = list.findIndex((a) => a.toLowerCase() === target.account!.trim().toLowerCase());
+    } else if (target.index !== undefined) {
+      idx = target.index - 1;
+    }
+    if (idx < 0 || idx >= list.length) {
+      return {
+        status: 'not_found',
+        reason: 'Not found',
+        accounts: list,
+        accountTitles: { ...this.state.accountTitles },
+        formState: { ...this.state },
+      };
+    }
+    const account = list[idx]!;
+    const nextTitles = { ...this.state.accountTitles };
+    if (target.title === '') {
+      delete nextTitles[account];
+    } else {
+      nextTitles[account] = target.title;
+    }
+    this.state.accountTitles = nextTitles;
+    return {
+      status: target.title === '' ? 'removed' : 'updated',
+      account,
+      title: target.title,
+      accounts: list,
+      accountTitles: { ...nextTitles },
+      formState: { ...this.state },
+    };
+  }
+
+  async closeAccountsModal(): Promise<CloseAccountsModalResult> {
+    if (!this.modalOpen) {
+      return {
+        status: 'already_closed',
+        accounts: [...this.state.accounts],
+        formState: { ...this.state },
+      };
+    }
+    this.modalOpen = false;
+    return {
+      status: 'closed',
+      accounts: [...this.state.accounts],
+      formState: { ...this.state },
+    };
+  }
+
   async saveContact(forceDuplicate: boolean): Promise<SaveContactResult> {
     if (!this.state.lastName) {
       return {
@@ -194,6 +467,7 @@ describe('CrmActionRunner', () => {
       id: 'c2',
       name: 'update_contact_fields',
       args: {
+        salutationName: 'Dr',
         firstName: 'Sarah',
         lastName: 'J-E-N-K-I-N-S-O-N',
         email: 'sarah at acme dot io',
@@ -203,11 +477,16 @@ describe('CrmActionRunner', () => {
     });
     assert.equal(upd.cancelled, false);
     assert.deepEqual(crm.state, {
+      salutationName: 'Dr.',
       firstName: 'Sarah',
       lastName: 'Jenkinson',
+      accounts: [],
+      accountTitles: {},
       email: 'sarah@acme.io',
       additionalEmails: [],
       phone: '415-555-0192',
+      phoneType: '',
+      additionalPhones: [],
       description: 'VP Sales',
     });
 
@@ -370,5 +649,145 @@ describe('CrmActionRunner', () => {
     assert.equal(remRes.cancelled, false);
     assert.equal(remRes.response.response.status, 'removed');
     assert.deepEqual(remRes.response.response.emails, ['primary@acme.io']);
+  });
+
+  it('browses, links multiple accounts, handles not_found, and unlinks accounts', async () => {
+    const crm = new MockCrmController();
+    const runner = new CrmActionRunner(crm, () => {});
+
+    const browseRes = await runner.executeToolCall({
+      id: 'a1',
+      name: 'browse_accounts',
+      args: {},
+    });
+    assert.equal(browseRes.cancelled, false);
+    assert.equal(browseRes.response.response.status, 'open');
+    assert.deepEqual(browseRes.response.response.availableAccounts, [
+      'Janeville',
+      'Intelacard',
+      'Stop & Shop',
+    ]);
+    assert.equal(crm.modalOpen, true);
+
+    const closeRes = await runner.executeToolCall({
+      id: 'a1b',
+      name: 'close_accounts_modal',
+      args: {},
+    });
+    assert.equal(closeRes.cancelled, false);
+    assert.equal(closeRes.response.response.status, 'closed');
+    assert.equal(crm.modalOpen, false);
+
+    const closeAgainRes = await runner.executeToolCall({
+      id: 'a1c',
+      name: 'close_accounts_modal',
+      args: {},
+    });
+    assert.equal(closeAgainRes.cancelled, false);
+    assert.equal(closeAgainRes.response.response.status, 'already_closed');
+
+    const selRes = await runner.executeToolCall({
+      id: 'a2',
+      name: 'select_accounts',
+      args: { names: ['Janeville', 'Intelacard'] },
+    });
+    assert.equal(selRes.cancelled, false);
+    assert.equal(selRes.response.response.status, 'selected');
+    assert.deepEqual(crm.state.accounts, ['Janeville', 'Intelacard']);
+
+    const addTitleRes = await runner.executeToolCall({
+      id: 'a2b',
+      name: 'set_account_title',
+      args: { account: 'Janeville', title: 'VP Sales' },
+    });
+    assert.equal(addTitleRes.cancelled, false);
+    assert.equal(addTitleRes.response.response.status, 'updated');
+    assert.equal(crm.state.accountTitles.Janeville, 'VP Sales');
+
+    const chgTitleRes = await runner.executeToolCall({
+      id: 'a2c',
+      name: 'set_account_title',
+      args: { index: 1, title: 'CTO' },
+    });
+    assert.equal(chgTitleRes.cancelled, false);
+    assert.equal(crm.state.accountTitles.Janeville, 'CTO');
+
+    const clrTitleRes = await runner.executeToolCall({
+      id: 'a2d',
+      name: 'set_account_title',
+      args: { account: 'Janeville', title: '' },
+    });
+    assert.equal(clrTitleRes.cancelled, false);
+    assert.equal(clrTitleRes.response.response.status, 'removed');
+    assert.equal(crm.state.accountTitles.Janeville, undefined);
+
+    const missTitleRes = await runner.executeToolCall({
+      id: 'a2e',
+      name: 'set_account_title',
+      args: { account: 'Nonexistent', title: 'Advisor' },
+    });
+    assert.equal(missTitleRes.cancelled, false);
+    assert.equal(missTitleRes.response.response.status, 'not_found');
+
+    const missRes = await runner.executeToolCall({
+      id: 'a3',
+      name: 'select_accounts',
+      args: { names: ['Nonexistent Corp'] },
+    });
+    assert.equal(missRes.cancelled, false);
+    assert.equal(missRes.response.response.status, 'not_found');
+
+    const remRes = await runner.executeToolCall({
+      id: 'a4',
+      name: 'remove_account',
+      args: { name: 'Janeville' },
+    });
+    assert.equal(remRes.cancelled, false);
+    assert.equal(remRes.response.response.status, 'removed');
+    assert.deepEqual(crm.state.accounts, ['Intelacard']);
+  });
+
+  it('sets primary phone type, adds additional phones with type, updates row type, and removes phones', async () => {
+    const crm = new MockCrmController();
+    const runner = new CrmActionRunner(crm, () => {});
+
+    await runner.executeToolCall({
+      id: 'p1',
+      name: 'update_contact_fields',
+      args: { phone: '415 555 0192', phoneType: 'work' },
+    });
+    assert.equal(crm.state.phone, '415-555-0192');
+    assert.equal(crm.state.phoneType, 'Office');
+
+    const addRes = await runner.executeToolCall({
+      id: 'p2',
+      name: 'add_additional_phone',
+      args: { phone: '415 555 0188', phoneType: 'personal' },
+    });
+    assert.equal(addRes.cancelled, false);
+    assert.deepEqual(addRes.response.response.phones, [
+      { number: '415-555-0192', type: 'Office' },
+      { number: '415-555-0188', type: 'Home' },
+    ]);
+
+    const typeRes = await runner.executeToolCall({
+      id: 'p3',
+      name: 'set_phone_type',
+      args: { index: 2, phoneType: 'fax' },
+    });
+    assert.equal(typeRes.cancelled, false);
+    assert.equal(typeRes.response.response.status, 'updated');
+    assert.deepEqual(crm.state.additionalPhones, [{ number: '415-555-0188', type: 'Fax' }]);
+
+    const remRes = await runner.executeToolCall({
+      id: 'p4',
+      name: 'remove_phone',
+      args: { phone: '415 555 0188' },
+    });
+    assert.equal(remRes.cancelled, false);
+    assert.equal(remRes.response.response.status, 'removed');
+    assert.deepEqual(remRes.response.response.phones, [
+      { number: '415-555-0192', type: 'Office' },
+    ]);
   });
 });

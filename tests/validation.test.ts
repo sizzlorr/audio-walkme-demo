@@ -6,10 +6,17 @@ import {
   isValidBasicAuth,
   sanitizeEnglishPunctuation,
   validateAddEmailArgs,
+  validateAddPhoneArgs,
   validateAddStreamNoteArgs,
+  validateBrowseAccountsArgs,
   validateClientWsMessage,
+  validateRemoveAccountArgs,
   validateRemoveEmailArgs,
+  validateRemovePhoneArgs,
   validateSaveContactArgs,
+  validateSelectAccountsArgs,
+  validateSetAccountTitleArgs,
+  validateSetPhoneTypeArgs,
   validateUpdateContactArgs,
 } from '../src/utils/validation.js';
 
@@ -32,6 +39,23 @@ describe('tool argument validators', () => {
 
     const smartQuote = validateUpdateContactArgs({ lastName: 'O’Connor' });
     assert.deepEqual(smartQuote, { ok: true, value: { lastName: "O'Connor" } });
+
+    assert.deepEqual(validateUpdateContactArgs({ salutationName: 'Dr' }), {
+      ok: true,
+      value: { salutationName: 'Dr.' },
+    });
+    assert.deepEqual(validateUpdateContactArgs({ salutationName: '' }), {
+      ok: true,
+      value: { salutationName: '' },
+    });
+    assert.equal(validateUpdateContactArgs({ salutationName: 'Sir' }).ok, false);
+
+    assert.deepEqual(validateUpdateContactArgs({ phoneType: 'work' }), {
+      ok: true,
+      value: { phoneType: 'Office' },
+    });
+    assert.equal(validateUpdateContactArgs({ phoneType: 'Pager' }).ok, false);
+    assert.equal(validateUpdateContactArgs({ phoneType: '' }).ok, false);
 
     assert.equal(sanitizeEnglishPunctuation('Wait… “ok”—yes'), 'Wait... "ok"-yes');
   });
@@ -78,6 +102,76 @@ describe('tool argument validators', () => {
     });
     assert.equal(validateRemoveEmailArgs({ index: 0 }).ok, false);
     assert.equal(validateRemoveEmailArgs({ email: 'тест@example.com' }).ok, false);
+  });
+
+  it('validates add_additional_phone, set_phone_type, and remove_phone args', () => {
+    assert.deepEqual(validateAddPhoneArgs({ phone: ' 415 555 0188 ', phoneType: 'work' }), {
+      ok: true,
+      value: { phone: '415 555 0188', phoneType: 'Office' },
+    });
+    assert.equal(validateAddPhoneArgs({ phone: '' }).ok, false);
+    assert.equal(validateAddPhoneArgs({ phone: '415-555-0188', phoneType: 'Pager' }).ok, false);
+    assert.equal(validateAddPhoneArgs({ phone: 'тел123' }).ok, false);
+
+    assert.deepEqual(validateSetPhoneTypeArgs({ phoneType: 'cell', index: 2 }), {
+      ok: true,
+      value: { phoneType: 'Mobile', index: 2 },
+    });
+    assert.deepEqual(validateSetPhoneTypeArgs({ phoneType: 'Fax', phone: '415-555-0192' }), {
+      ok: true,
+      value: { phoneType: 'Fax', phone: '415-555-0192' },
+    });
+    assert.equal(validateSetPhoneTypeArgs({ phoneType: 'Invalid' }).ok, false);
+    assert.equal(validateSetPhoneTypeArgs({ phoneType: 'Home', index: 0 }).ok, false);
+
+    assert.deepEqual(validateRemovePhoneArgs(undefined), { ok: true, value: {} });
+    assert.deepEqual(validateRemovePhoneArgs({ phone: '415-555-0188' }), {
+      ok: true,
+      value: { phone: '415-555-0188' },
+    });
+    assert.deepEqual(validateRemovePhoneArgs({ index: 2 }), { ok: true, value: { index: 2 } });
+    assert.equal(validateRemovePhoneArgs({ index: 0 }).ok, false);
+  });
+
+  it('validates browse_accounts, select_accounts, and remove_account args', () => {
+    assert.deepEqual(validateBrowseAccountsArgs(undefined), { ok: true, value: {} });
+    assert.deepEqual(validateBrowseAccountsArgs({ query: ' Janeville ' }), {
+      ok: true,
+      value: { query: 'Janeville' },
+    });
+    assert.equal(validateBrowseAccountsArgs({ query: 'Тест' }).ok, false);
+
+    assert.deepEqual(validateSelectAccountsArgs({ names: ['Janeville', 'Intelacard', 'janeville'] }), {
+      ok: true,
+      value: { names: ['Janeville', 'Intelacard'] },
+    });
+    assert.equal(validateSelectAccountsArgs({ names: [] }).ok, false);
+    assert.equal(validateSelectAccountsArgs({ names: ['Тест'] }).ok, false);
+
+    assert.deepEqual(validateRemoveAccountArgs(undefined), { ok: true, value: {} });
+    assert.deepEqual(validateRemoveAccountArgs({ name: 'Janeville' }), {
+      ok: true,
+      value: { name: 'Janeville' },
+    });
+    assert.deepEqual(validateRemoveAccountArgs({ index: 2 }), {
+      ok: true,
+      value: { index: 2 },
+    });
+    assert.equal(validateRemoveAccountArgs({ index: 0 }).ok, false);
+
+    assert.deepEqual(validateSetAccountTitleArgs({ account: 'Janeville', title: '  VP Sales ' }), {
+      ok: true,
+      value: { account: 'Janeville', title: 'VP Sales' },
+    });
+    assert.deepEqual(validateSetAccountTitleArgs({ index: 1, title: '' }), {
+      ok: true,
+      value: { index: 1, title: '' },
+    });
+    assert.equal(validateSetAccountTitleArgs({ account: 'Janeville' }).ok, false);
+    assert.equal(validateSetAccountTitleArgs({ title: 'a'.repeat(101) }).ok, false);
+    assert.equal(validateSetAccountTitleArgs({ title: 'Директор' }).ok, false);
+    assert.equal(validateSetAccountTitleArgs({ title: 'CTO', index: 0 }).ok, false);
+    assert.equal(validateSetAccountTitleArgs({ title: 'CTO', extra: 1 }).ok, false);
   });
 });
 

@@ -8,19 +8,21 @@ Technical reference for reviewers and evaluators testing the live **EspoCRM Voic
 
 ## Quick Demo Scope & Happy Path
 
-* **Covered Fields:** `firstName`, `lastName` *(required to save)*, `email` + `additionalEmails` (multiple `+` / `×` rows), `phone`, `description` *(also captures spoken job titles/extra notes)*.
+* **Covered Fields:** `salutationName` (`Mr.`, `Ms.`, `Mrs.`, `Dr.`), `firstName`, `lastName` *(required to save)*, `accounts` + `accountTitles` (multiple linked Accounts via modal + per-account Title), `email` + `additionalEmails` (multiple `+` / `×` rows), `phone` + `phoneType` + `additionalPhones` (`Mobile`, `Office`, `Home`, `Fax`, `Other` with multiple `+` / `×` rows), `description` *(general notes)*.
 * **Covered Actions:**
   * Navigate to **Contacts** list (`#Contact`) and open **Create Contact** (`#Contact/create`).
   * Fill, update, spell out, or clear (`""`) any field in a batch, and answer questions about form state.
+  * Browse/search the **Select · Accounts** popup (`browse_accounts`), close it cleanly without discarding the form (`close_accounts_modal`), link one or more Accounts (`select_accounts`), add/change/remove each account's Title (`set_account_title`), and unlink Accounts (`remove_account`).
   * Add extra email rows (`+`) and remove emails by address or row number (`×`).
+  * Set phone type (`Mobile`, `Office`, `Home`, `Fax`, `Other`), add extra phone rows (`+`), update any row's type (`set_phone_type`), and remove phones (`×`).
   * Handle mid-speech **barge-in** corrections and off-topic/out-of-scope questions without losing draft state.
   * **Save** Contact (with EspoCRM validation + duplicate-warning confirmation), **Cancel** draft, edit saved records in place (`#Contact/edit/<id>`), and post **Stream** follow-up notes (`#Contact/view/<id>`).
   * **UI Extras:** Text fallback input, mic mute toggle, Live Inspector telemetry, and bottom-left LEGO brick theme switcher.
 * **5-Step Happy Path (~60 seconds — click *Start Voice Session* first):**
   1. Say: *"Go to the contacts list."* → opens `#Contact`.
   2. Say: *"Create a new contact."* → clicks **Create Contact** (`#Contact/create`).
-  3. Say: *"First name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, phone 415 555 0192, description VP of Engineering."* → normalizes & fills all fields with animated cursor.
-  4. Say: *"Add another email sarah dot alt at acme dot io, then remove the second email."* → tests `+` / `×` email rows *(or interrupt mid-sentence to change a field / ask a quick off-topic question)*.
+  3. Say: *"First name Sarah, last name J-E-N-K-I-N-S-O-N, email sarah at acme dot io, office phone 415 555 0192, description VP of Engineering."* → normalizes & fills all fields with animated cursor.
+  4. Say: *"Add a home phone 415 555 0188, then add another email sarah dot alt at acme dot io."* → tests multi-phone (`+`/type) & `+` email rows *(or interrupt mid-sentence to change a field / ask a quick off-topic question)*.
   5. Say: *"Save it."* *(confirm *"Save anyway"* if flagged as duplicate)* → *"Add a stream note: Intro call scheduled for Monday."* → saves `#Contact/view/<id>` and posts Stream note.
 
 ---
@@ -62,9 +64,9 @@ Rather than guessing UI state from screenshots/OCR or relying on an in-memory ca
 1. **Idempotent Login & Navigation Detection:**
    * On session start (`startScreencast()`), `ensureLoggedIn()` checks `.navbar-nav` vs. the login submit button so cold starts never leave the canvas on `about:blank` (and `about:blank` URL updates are suppressed).
    * Current view classification (`Contact/list`, `Contact/create`, `Contact/edit`, `Contact/view`, `other`) checks live URL hash patterns (`CONTACTS_LIST_URL_RE`, `EDIT_CONTACT_URL_RE`, `SAVED_CONTACT_URL_RE`) alongside visible form inputs (`input[data-name="firstName"]`).
-2. **Ground-Truth `readFormState()` (`src/crm/browser.ts`):**
-   * **On `#Contact/create` or `#Contact/edit/<id>`:** Reads `.value` directly from live DOM inputs (`firstName`, `lastName`, all `div[data-name="emailAddress"] input.email-address` rows into `email` + `additionalEmails`, `input.phone-number`, and `textarea[data-name="description"]`).
-   * **On `#Contact/view/<id>` (Saved Detail View):** Parses live rendered `.innerText` from EspoCRM detail fields (`name`, `emailAddress` links/lines, `phoneNumber` stripped of type suffixes like `Mobile`, and `description`) so post-save questions and edits reflect what EspoCRM persisted.
+2. **Ground-Truth `readFormState()` (`src/crm/form-reader.ts`):**
+   * **On `#Contact/create` or `#Contact/edit/<id>`:** Reads `.value` directly from live DOM inputs (`salutationName` `<select>`, `firstName`, `lastName`, linked `accounts`, all `div[data-name="emailAddress"] input.email-address` rows into `email` + `additionalEmails`, all `div[data-name="phoneNumber"] .phone-number-block` rows into `phone`/`phoneType` + `additionalPhones`, and `textarea[data-name="description"]`).
+   * **On `#Contact/view/<id>` (Saved Detail View):** Parses live rendered `.innerText` from EspoCRM detail fields (`name`, `accounts`, `emailAddress` links/lines, `phoneNumber` blocks with trailing type labels `Mobile|Office|Home|Fax|Other`, and `description`) so post-save questions and edits reflect what EspoCRM persisted.
    * Every tool returns fresh `formState` to both Gemini Live and the UI's **Live Inspector** (`state_update`).
 3. **Deterministic Save Outcome Race (`saveContact`):**
    * After clicking Save (or the duplicate modal's Save button when `forceDuplicate: true`), `saveContact()` runs `Promise.race` across three live DOM signals:
@@ -85,6 +87,11 @@ Rather than guessing UI state from screenshots/OCR or relying on an in-memory ca
 | `update_contact_fields` | Fills, updates, or clears fields | Batches spoken fields; `""` clears a field; edits `#Contact/edit/<id>` in place post-save |
 | `add_additional_email` | Adds secondary email via `+` | Fills row 0 if empty, otherwise clicks `+`, waits for new row, fills it (case-insensitive idempotent) |
 | `remove_email` | Removes email via `×` | Targets email by address or 1-based `index`; clears row 0 if only one row exists |
+| `add_additional_phone` | Adds phone row via `+` | Fills empty row or clicks `+`, sets optional `phoneType` via Selectize, fills number (idempotent) |
+| `set_phone_type` | Updates phone type dropdown | Opens Selectize dropdown on target row (default row 1) and selects `Mobile|Office|Home|Fax|Other` |
+| `remove_phone` | Removes phone via `×` | Targets phone by number or 1-based `index`; clears row 1 if only one row exists |
+| `close_accounts_modal` | Dismisses Accounts popup | Clicks modal **Cancel** (or `×`/`Escape`) and waits until `.modal-dialog` is hidden without discarding the form |
+| `set_account_title` | Adds, changes, or clears Account title | Targets linked account by name or 1-based `index` and updates `input.role[data-column="role"]` (`""` removes) |
 | `save_contact` | Persists the Contact record | Supports `forceDuplicate: true` to confirm EspoCRM's duplicate modal |
 | `cancel_contact` | Discards create/edit form | Clicks **Cancel**, auto-confirms discard modal if shown, resets `formState` |
 | `add_stream_note` | Posts activity note post-save | Activates tab `button[data-tab="1"]` if Stream panel is hidden, fills note, clicks **Post** |

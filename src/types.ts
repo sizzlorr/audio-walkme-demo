@@ -1,15 +1,31 @@
 export const CONTACT_FIELD_KEYS = [
+  'salutationName',
   'firstName',
   'lastName',
   'email',
   'phone',
+  'phoneType',
   'description',
 ] as const;
+
+export const SALUTATION_OPTIONS = ['Mr.', 'Ms.', 'Mrs.', 'Dr.'] as const;
+
+export const PHONE_TYPES = ['Mobile', 'Office', 'Home', 'Fax', 'Other'] as const;
+
+export type PhoneType = (typeof PHONE_TYPES)[number];
+
+export interface PhoneEntry {
+  number: string;
+  type: string;
+}
 
 export type ContactFieldKey = (typeof CONTACT_FIELD_KEYS)[number];
 
 export type FormState = Record<ContactFieldKey, string> & {
+  accounts: string[];
+  accountTitles: Record<string, string>;
   additionalEmails: string[];
+  additionalPhones: PhoneEntry[];
 };
 
 export type ContactFieldUpdates = Partial<Record<ContactFieldKey, string>>;
@@ -70,6 +86,105 @@ export type RemoveEmailResult =
       formState: FormState;
     };
 
+export interface AddPhoneResult {
+  status: 'added';
+  phone: string;
+  phoneType: PhoneType;
+  phones: PhoneEntry[];
+  formState: FormState;
+}
+
+export type SetPhoneTypeResult =
+  | {
+      status: 'updated';
+      phoneType: PhoneType;
+      index: number;
+      phones: PhoneEntry[];
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      reason: string;
+      phones: PhoneEntry[];
+      formState: FormState;
+    };
+
+export type RemovePhoneResult =
+  | {
+      status: 'removed';
+      removedPhone: string;
+      phones: PhoneEntry[];
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      reason: string;
+      phones: PhoneEntry[];
+      formState: FormState;
+    };
+
+export interface BrowseAccountsResult {
+  status: 'open';
+  query?: string;
+  availableAccounts: string[];
+  accounts: string[];
+  formState: FormState;
+}
+
+export interface CloseAccountsModalResult {
+  status: 'closed' | 'already_closed';
+  accounts: string[];
+  formState: FormState;
+}
+
+export type SelectAccountsResult =
+  | {
+      status: 'selected';
+      selected: string[];
+      notFound: string[];
+      availableAccounts?: string[];
+      accounts: string[];
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      notFound: string[];
+      availableAccounts: string[];
+      accounts: string[];
+      formState: FormState;
+    };
+
+export type RemoveAccountResult =
+  | {
+      status: 'removed';
+      removedAccount: string;
+      accounts: string[];
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      reason: string;
+      accounts: string[];
+      formState: FormState;
+    };
+
+export type SetAccountTitleResult =
+  | {
+      status: 'updated' | 'removed';
+      account: string;
+      title: string;
+      accounts: string[];
+      accountTitles: Record<string, string>;
+      formState: FormState;
+    }
+  | {
+      status: 'not_found';
+      reason: string;
+      accounts: string[];
+      accountTitles: Record<string, string>;
+      formState: FormState;
+    };
+
 export type ServerWsEvent =
   | { type: 'state_update'; formState: FormState }
   | {
@@ -120,6 +235,30 @@ export interface CrmController {
     target: { email?: string; index?: number },
     signal?: AbortSignal,
   ): Promise<RemoveEmailResult>;
+  addAdditionalPhone(
+    phone: string,
+    phoneType?: PhoneType,
+    signal?: AbortSignal,
+  ): Promise<AddPhoneResult>;
+  setPhoneType(
+    target: { phoneType: PhoneType; phone?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<SetPhoneTypeResult>;
+  removePhone(
+    target: { phone?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<RemovePhoneResult>;
+  browseAccounts(query?: string, signal?: AbortSignal): Promise<BrowseAccountsResult>;
+  closeAccountsModal(signal?: AbortSignal): Promise<CloseAccountsModalResult>;
+  selectAccounts(names: string[], signal?: AbortSignal): Promise<SelectAccountsResult>;
+  removeAccount(
+    target: { name?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<RemoveAccountResult>;
+  setAccountTitle(
+    target: { title: string; account?: string; index?: number },
+    signal?: AbortSignal,
+  ): Promise<SetAccountTitleResult>;
   saveContact(forceDuplicate: boolean): Promise<SaveContactResult>;
   cancelContact(): Promise<CancelContactResult>;
   addStreamNote(note: string): Promise<AddStreamNoteResult>;
@@ -162,11 +301,16 @@ export interface VoiceSession {
 
 export function createEmptyFormState(): FormState {
   return {
+    salutationName: '',
     firstName: '',
     lastName: '',
+    accounts: [],
+    accountTitles: {},
     email: '',
     additionalEmails: [],
     phone: '',
+    phoneType: '',
+    additionalPhones: [],
     description: '',
   };
 }

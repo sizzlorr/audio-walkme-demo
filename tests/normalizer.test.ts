@@ -5,6 +5,8 @@ import {
   normalizeEmail,
   normalizeName,
   normalizePhone,
+  normalizePhoneType,
+  normalizeSalutation,
 } from '../src/crm/normalizer.js';
 
 describe('normalizeEmail', () => {
@@ -70,21 +72,50 @@ describe('normalizePhone', () => {
   });
 });
 
+describe('normalizeSalutation', () => {
+  it('normalizes spoken prefixes idempotently and preserves empty string', () => {
+    assert.equal(normalizeSalutation('dr'), 'Dr.');
+    assert.equal(normalizeSalutation('Doctor'), 'Dr.');
+    assert.equal(normalizeSalutation('mister'), 'Mr.');
+    assert.equal(normalizeSalutation('ms.'), 'Ms.');
+    assert.equal(normalizeSalutation('Mrs'), 'Mrs.');
+    assert.equal(normalizeSalutation(''), '');
+    assert.equal(normalizeSalutation(normalizeSalutation('Dr.')), 'Dr.');
+  });
+});
+
+describe('normalizePhoneType', () => {
+  it('normalizes spoken phone types idempotently and preserves empty string', () => {
+    assert.equal(normalizePhoneType('work'), 'Office');
+    assert.equal(normalizePhoneType('Business'), 'Office');
+    assert.equal(normalizePhoneType('cell phone'), 'Mobile');
+    assert.equal(normalizePhoneType('personal'), 'Home');
+    assert.equal(normalizePhoneType('fax'), 'Fax');
+    assert.equal(normalizePhoneType('OTHER'), 'Other');
+    assert.equal(normalizePhoneType(''), '');
+    assert.equal(normalizePhoneType(normalizePhoneType('Office')), 'Office');
+  });
+});
+
 describe('normalizeContactFields', () => {
   it('normalizes provided fields and preserves explicit empty strings for clearing', () => {
     assert.deepEqual(
       normalizeContactFields({
+        salutationName: 'doctor',
         firstName: 'Jean-Luc',
         lastName: 'P-I-C-A-R-D',
         email: 'picard at starfleet dot org',
         phone: '415 555 0192',
+        phoneType: 'work',
         description: '',
       }),
       {
+        salutationName: 'Dr.',
         firstName: 'Jean-Luc',
         lastName: 'Picard',
         email: 'picard@starfleet.org',
         phone: '415-555-0192',
+        phoneType: 'Office',
         description: '',
       },
     );
