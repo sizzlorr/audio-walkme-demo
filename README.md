@@ -20,7 +20,7 @@ Real-time, voice-driven local web application that operates EspoCRM's public dem
 
 * **Backend:** Node.js 22+ (ESM TypeScript), Express, `ws`, `@google/genai`, Playwright (`chromium`).
 * **Frontend:** Zero-build Vanilla HTML/CSS/ES modules, `AudioWorklet` (`pcm-processor.js` resampling dynamically to `16 kHz` Int16 PCM in `60 ms` chunks with WebRTC AEC), interruptible `24 kHz` `AudioBufferSourceNode` playback queue, and HTML5 `<canvas>`.
-* **Design Docs:** [`docs/SPEC.md`](docs/SPEC.md) · [`AGENT.md`](AGENT.md) · [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
+* **Design Docs:** [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) · [`docs/SPEC.md`](docs/SPEC.md) · [`AGENT.md`](AGENT.md) · [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 
 ---
 
